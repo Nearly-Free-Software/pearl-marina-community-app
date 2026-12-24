@@ -56,8 +56,7 @@ export type HomeownerApplication = {
 export type VisitorPass = {
   id: string;
   resident_id: string;
-  guest_name: string;
-  guest_phone: string;
+  guest_name: string | null;
   request_key: string;
   valid_from: string;
   valid_until: string;
@@ -69,7 +68,6 @@ export type VisitorPass = {
 
 export type VisitorPassVerification = {
   status: "valid" | "not_yet_valid" | "expired" | "revoked" | "invalid";
-  guest_name: string | null;
   resident_name: string | null;
   resident_sub_community: SubCommunity | null;
   resident_unit_number: string | null;

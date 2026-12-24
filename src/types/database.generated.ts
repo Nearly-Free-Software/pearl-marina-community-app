@@ -285,8 +285,8 @@ export type Database = {
       visitor_passes: {
         Row: {
           created_at: string
-          guest_name: string
-          guest_phone: string
+          guest_name: string | null
+          guest_phone: string | null
           id: string
           request_key: string
           resident_id: string
@@ -298,8 +298,8 @@ export type Database = {
         }
         Insert: {
           created_at?: string
-          guest_name: string
-          guest_phone: string
+          guest_name?: string | null
+          guest_phone?: string | null
           id?: string
           request_key: string
           resident_id: string
@@ -311,8 +311,8 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          guest_name?: string
-          guest_phone?: string
+          guest_name?: string | null
+          guest_phone?: string | null
           id?: string
           request_key?: string
           resident_id?: string
@@ -354,7 +354,6 @@ export type Database = {
       verify_visitor_pass: {
         Args: { p_token_hash: string }
         Returns: {
-          guest_name: string
           resident_name: string
           resident_sub_community: Database["public"]["Enums"]["sub_community"] | null
           resident_unit_number: string | null

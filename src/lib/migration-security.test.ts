@@ -9,6 +9,7 @@ const homeownerMigration = readFileSync(join(process.cwd(), "supabase/migrations
 const managerVisitorMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260804134454_allow_community_managers_visitor_passes.sql"), "utf8");
 const homeownerIdMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260804180613_homeowner_id_verification.sql"), "utf8");
 const visitorLinkMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260806124724_store_encrypted_visitor_pass_links.sql"), "utf8");
+const privateGuestPassMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224195551_private_guest_passes.sql"), "utf8");
 const accountDeletionMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260819161524_self_service_account_deletion.sql"), "utf8");
 const supabaseConfig = readFileSync(join(process.cwd(), "supabase/config.toml"), "utf8");
 const magicLinkTemplate = readFileSync(join(process.cwd(), "supabase/templates/magic-link.html"), "utf8");
@@ -114,6 +115,21 @@ describe("persistent visitor link migration security", () => {
     expect(visitorLinkMigration).toContain("alter table public.visitor_pass_tokens enable row level security");
     expect(visitorLinkMigration).toContain("revoke all on table public.visitor_pass_tokens from anon, authenticated");
     expect(visitorLinkMigration).toContain("grant all on table public.visitor_pass_tokens to service_role");
+  });
+});
+
+describe("private guest pass migration", () => {
+  it("makes guest details optional", () => {
+    expect(privateGuestPassMigration).toContain("alter column guest_name drop not null");
+    expect(privateGuestPassMigration).toContain("alter column guest_phone drop not null");
+  });
+
+  it("keeps guest details out of public verification", () => {
+    const verification = privateGuestPassMigration.slice(privateGuestPassMigration.indexOf("create function public.verify_visitor_pass"), privateGuestPassMigration.indexOf("$$;"));
+    expect(verification).toContain("resident_name");
+    expect(verification).not.toMatch(/guest_(name|phone)/);
+    expect(privateGuestPassMigration).toContain("revoke all on function public.verify_visitor_pass(text) from public");
+    expect(privateGuestPassMigration).toContain("grant execute on function public.verify_visitor_pass(text) to anon, authenticated");
   });
 });
 

@@ -110,17 +110,18 @@ For an incident, first set `HOMEOWNER_ID_REQUIREMENT_ENABLED=false` and redeploy
 
 ## Guest passes
 
-Residents, homeowners, and administrators can open **Guest access** from the dashboard, enter a visitor's name and international phone number, and choose access for today, 24 hours, or a custom period. The resulting live visitor link can be shared through the device share sheet or copied for WhatsApp, email, or another messaging app.
+Residents, homeowners, and administrators can open **Guest access** from the dashboard, choose access for today, 24 hours, or a custom period, and create a pass. No guest details are required; an optional private label helps the issuer tell passes apart. The resulting live visitor link can be shared through the device share sheet or copied for WhatsApp, email, or another messaging app.
 
-Security personnel do not need an account. Opening the visitor link loads the public `/visit/<token>` page, which shows the live pass status, guest name, inviting resident, and validity period.
+Security personnel do not need an account. Opening the visitor link loads the public `/visit/<token>` page, which shows the live pass status, the inviting resident with their property, and the validity period. It never shows anything about the guest.
 
 Privacy and security properties:
 
 - The link contains a 256-bit random bearer token rather than personal information.
 - Only the SHA-256 token hash is stored in Postgres.
-- Guest phone numbers are visible only to the inviting resident through authenticated, owner-scoped access.
+- Guest phone numbers are not collected.
+- The optional label is visible only to the inviting resident. Administrators, community managers, security, and the guest cannot see it in the app.
 - Unknown codes reveal no personal information.
-- Expired and revoked passes stop revealing names after 24 hours.
+- Expired and revoked passes stop revealing the inviting resident after 24 hours.
 - Verification pages opt out of indexing, previews, caching, and referrer sharing.
 - Revocation is checked live, so the shared link stops working immediately when a resident revokes the pass.
 
@@ -174,7 +175,7 @@ npm run test:e2e
 
 With local Supabase running, also run `npm run db:test` and manually verify an invited-user login, expired-link handling, session refresh, sign-out, and disabled-user rejection.
 
-For guest access, verify pass creation, native sharing or copy fallback, reopening the same pass and sharing the retained link, opening the link on a second phone, immediate revocation, expiry behavior, and that invalid links reveal no names or phone numbers.
+For guest access, verify pass creation, native sharing or copy fallback, reopening the same pass and sharing the retained link, opening the link on a second phone, immediate revocation, expiry behavior, and that invalid links reveal no resident details. Create one pass with a label and one without, and confirm the label never appears on the public page or in the shared message.
 
 ## Troubleshooting
 

@@ -11,7 +11,8 @@ import {
   createPassToken,
   encryptPassToken,
   hashPassToken,
-  phonePattern,
+  normalizePassLabel,
+  passLabelMaxLength,
   resolveValidityWindow,
   type DurationChoice,
 } from "@/lib/visitors";
@@ -25,17 +26,15 @@ export async function createVisitorPass(
   const profile = await getAuthenticatedProfile();
   if (!canInviteGuests(profile.role)) return { error: "Your account cannot create visitor passes." };
 
-  const guestName = String(formData.get("guest_name") ?? "").trim();
-  const guestPhone = String(formData.get("guest_phone") ?? "").replace(/[\s()-]/g, "");
+  const label = normalizePassLabel(formData.get("label"));
   const requestKey = String(formData.get("request_key") ?? "");
   const duration = String(formData.get("duration") ?? "") as DurationChoice;
 
-  if (!guestName || guestName.length > 100) return { error: "Enter the guest’s name." };
+  if (label && label.length > passLabelMaxLength) {
+    return { error: `Keep the label under ${passLabelMaxLength + 1} characters.` };
+  }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey)) {
     return { error: "This form has expired. Refresh the page and try again." };
-  }
-  if (!phonePattern.test(guestPhone)) {
-    return { error: "Enter the phone number with its country code, for example +256700000000." };
   }
   if (!["today", "24_hours", "custom"].includes(duration)) {
     return { error: "Choose how long the guest should have access." };
@@ -59,8 +58,7 @@ export async function createVisitorPass(
     .from("visitor_passes")
     .insert({
       resident_id: profile.id,
-      guest_name: guestName,
-      guest_phone: guestPhone,
+      guest_name: label,
       request_key: requestKey,
       valid_from: window.validFrom.toISOString(),
       valid_until: window.validUntil.toISOString(),
