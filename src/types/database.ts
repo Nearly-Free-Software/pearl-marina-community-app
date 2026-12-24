@@ -9,6 +9,9 @@ export type SubCommunity =
 export type HomeownerApplicationStatus = "pending" | "approved" | "rejected" | "expired";
 export type HomeownerIdOcrStatus = "pending" | "name_found" | "no_name" | "failed";
 
+export type CommunityMemberKind = "self" | "sponsored" | "estate";
+export type CommunityMemberStatus = "requested" | "active" | "removal_requested" | "removed" | "orphaned";
+
 export type Profile = {
   id: string;
   display_name: string | null;
@@ -18,6 +21,31 @@ export type Profile = {
   unit_number: string | null;
   role: CommunityRole;
   access_status: AccessStatus;
+  can_manage_community: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type CommunityMember = {
+  id: string;
+  sponsor_id: string | null;
+  kind: CommunityMemberKind;
+  full_name: string | null;
+  phone: string | null;
+  sub_community: SubCommunity | null;
+  status: CommunityMemberStatus;
+  request_key: string;
+  consent_attested_at: string | null;
+  privacy_notice_version: string | null;
+  note: string | null;
+  review_by: string | null;
+  created_by: string | null;
+  applied_at: string | null;
+  applied_by: string | null;
+  removal_requested_at: string | null;
+  removed_at: string | null;
+  removed_by: string | null;
+  grace_until: string | null;
+  anonymized_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -82,7 +110,7 @@ export type Database = {
     Tables: {
       profiles: {
         Row: Profile;
-        Insert: Omit<Profile, "created_at" | "updated_at"> & { created_at?: string; updated_at?: string };
+        Insert: Omit<Profile, "created_at" | "updated_at" | "can_manage_community"> & { can_manage_community?: boolean; created_at?: string; updated_at?: string };
         Update: Partial<Profile>;
         Relationships: [];
       };
@@ -146,6 +174,12 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      community_members: {
+        Row: CommunityMember;
+        Insert: Pick<CommunityMember, "full_name" | "phone" | "request_key"> & Partial<Omit<CommunityMember, "full_name" | "phone" | "request_key">>;
+        Update: Partial<CommunityMember>;
+        Relationships: [];
+      };
       visitor_passes: {
         Row: VisitorPass;
         Insert: Omit<VisitorPass, "id" | "created_at" | "updated_at"> & {
@@ -169,6 +203,33 @@ export type Database = {
         Args: { p_token_hash: string };
         Returns: VisitorPassVerification[];
       };
+      community_member_add: {
+        Args: {
+          p_sponsor_id: string | null;
+          p_created_by: string;
+          p_kind: CommunityMemberKind;
+          p_full_name: string;
+          p_phone: string;
+          p_sub_community: SubCommunity | null;
+          p_request_key: string;
+          p_privacy_notice_version: string | null;
+          p_note: string | null;
+          p_review_by: string | null;
+        };
+        Returns: { member_id: string | null; member_status: CommunityMemberStatus | null; outcome: "added" | "kept" | "duplicate" | "rate_limited" }[];
+      };
+      community_member_withdraw: {
+        Args: { p_member_id: string; p_sponsor_id: string | null };
+        Returns: "removed_never_added" | "removed" | "removal_requested" | "changed";
+      };
+      community_phone_resolve: {
+        Args: { p_member_id: string; p_action: "added" | "not_added" | "removed"; p_actor: string };
+        Returns: "ok" | "changed";
+      };
+      community_members_settle_all: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
     };
     Enums: {
       community_role: CommunityRole;
@@ -176,6 +237,8 @@ export type Database = {
       sub_community: SubCommunity;
       homeowner_application_status: HomeownerApplicationStatus;
       homeowner_id_ocr_status: HomeownerIdOcrStatus;
+      community_member_kind: CommunityMemberKind;
+      community_member_status: CommunityMemberStatus;
     };
     CompositeTypes: Record<string, never>;
   };

@@ -1,0 +1,142 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+
+import { getAuthenticatedProfile } from "@/lib/auth";
+import {
+  canSponsorMembers,
+  communityAccessEnabled,
+  COMMUNITY_ACCESS_PRIVACY_VERSION,
+  COMMUNITY_MEMBER_LIMIT,
+  normalizePhone,
+} from "@/lib/community-access";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export type AddMemberState = {
+  error?: string;
+  /** Which field the error belongs to, so the form can show it there. */
+  field?: "full_name" | "phone" | "consent" | "own_number";
+  added?: { id: string; name: string; phone: string; inCommunity: boolean; isSelf: boolean };
+};
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const GENERIC_ERROR = "Something went wrong and nothing was saved. Please try again.";
+
+async function requireSponsor() {
+  const profile = await getAuthenticatedProfile();
+  if (!communityAccessEnabled() || !canSponsorMembers(profile.role)) redirect("/dashboard");
+  return profile;
+}
+
+export async function addCommunityMember(_state: AddMemberState, formData: FormData): Promise<AddMemberState> {
+  const profile = await requireSponsor();
+  const requestKey = String(formData.get("request_key") ?? "");
+  if (!uuidPattern.test(requestKey)) return { error: "This page is out of date. Refresh it and try again." };
+
+  // "Add my own number" never trusts the browser: the name and number come from the account.
+  const ownPhone = profile.phone ? normalizePhone(profile.phone) : null;
+  const ownNumberButton = formData.get("kind") === "self";
+  if (ownNumberButton && (!ownPhone || !profile.display_name)) {
+    return { error: "We do not have your number on file. Add yourself using the form below.", field: "own_number" };
+  }
+
+  const typedName = String(formData.get("full_name") ?? "").trim().replace(/\s+/g, " ");
+  const phone = ownNumberButton ? ownPhone : normalizePhone(String(formData.get("phone") ?? ""));
+  const errorField = ownNumberButton ? "own_number" : undefined;
+
+  if (!ownNumberButton && (!typedName || typedName.length > 100)) return { error: "Please enter their name.", field: "full_name" };
+  if (!phone) return { error: "That number does not look complete. Try it like 0772 123456.", field: "phone" };
+
+  // Listing your own number needs no tick box; everyone else's does.
+  const isSelf = ownPhone !== null && phone === ownPhone;
+  if (!isSelf && formData.get("consent") !== "yes") {
+    return { error: "Please tick the box to confirm they know.", field: "consent" };
+  }
+  const fullName = ownNumberButton ? (profile.display_name ?? typedName) : typedName;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("community_member_add", {
+    p_sponsor_id: profile.id,
+    p_created_by: profile.id,
+    p_kind: isSelf ? "self" : "sponsored",
+    p_full_name: fullName,
+    p_phone: phone,
+    p_sub_community: profile.sub_community,
+    p_request_key: requestKey,
+    p_privacy_notice_version: COMMUNITY_ACCESS_PRIVACY_VERSION,
+    p_note: null,
+    p_review_by: null,
+  });
+
+  if (error?.message?.includes("community_member_limit")) {
+    return { error: `Your list is full (${COMMUNITY_MEMBER_LIMIT} people). Remove someone to add another.`, field: errorField };
+  }
+  if (error?.code === "23505") return { error: "This page is out of date. Refresh it and try again.", field: errorField };
+  const result = data?.[0];
+  if (error || !result) {
+    console.error("[community-access:add] Failed", { code: error?.code });
+    return { error: GENERIC_ERROR, field: errorField };
+  }
+  if (result.outcome === "duplicate") return { error: "That number is already on your list.", field: ownNumberButton ? "own_number" : "phone" };
+  if (result.outcome === "rate_limited") {
+    return { error: "You have added a lot of people today. Please try again tomorrow.", field: errorField };
+  }
+  if (!result.member_id) return { error: GENERIC_ERROR, field: errorField };
+
+  revalidatePath("/community-access");
+  return { added: { id: result.member_id, name: fullName, phone, inCommunity: result.member_status === "active", isSelf } };
+}
+
+export async function removeCommunityMember(memberId: string) {
+  const profile = await requireSponsor();
+  if (!uuidPattern.test(memberId)) redirect("/community-access");
+
+  const admin = createAdminClient();
+  const { data: outcome, error } = await admin.rpc("community_member_withdraw", {
+    p_member_id: memberId,
+    p_sponsor_id: profile.id,
+  });
+  if (error) {
+    console.error("[community-access:remove] Failed", { code: error.code });
+    redirect("/community-access?error=1");
+  }
+
+  revalidatePath("/community-access");
+  if (outcome === "changed") redirect("/community-access");
+  // The wording must not reveal whether another home has also listed this person.
+  redirect(`/community-access?removed=${outcome === "removed_never_added" ? "now" : "soon"}`);
+}
+
+/** Cancels a removal that a volunteer has not carried out yet. */
+export async function keepCommunityMember(memberId: string) {
+  const profile = await requireSponsor();
+  if (!uuidPattern.test(memberId)) redirect("/community-access");
+
+  const admin = createAdminClient();
+  const { data: member } = await admin
+    .from("community_members")
+    .select("full_name,phone,kind")
+    .eq("id", memberId)
+    .eq("sponsor_id", profile.id)
+    .eq("status", "removal_requested")
+    .maybeSingle();
+  if (!member?.phone || !member.full_name) redirect("/community-access");
+
+  const { data, error } = await admin.rpc("community_member_add", {
+    p_sponsor_id: profile.id,
+    p_created_by: profile.id,
+    p_kind: member.kind,
+    p_full_name: member.full_name,
+    p_phone: member.phone,
+    p_sub_community: profile.sub_community,
+    p_request_key: randomUUID(),
+    p_privacy_notice_version: COMMUNITY_ACCESS_PRIVACY_VERSION,
+    p_note: null,
+    p_review_by: null,
+  });
+  revalidatePath("/community-access");
+  if (error || data?.[0]?.outcome !== "kept") redirect("/community-access?error=1");
+  redirect("/community-access?kept=1");
+}
