@@ -138,7 +138,7 @@ Privacy and security properties:
 
 - The link contains a 256-bit random bearer token rather than personal information.
 - Only the SHA-256 token hash is stored in Postgres.
-- Guest phone numbers are not collected.
+- Guest phone numbers are not collected or stored.
 - The optional label is visible only to the inviting resident. Administrators, community managers, security, and the guest cannot see it in the app.
 - Unknown codes reveal no personal information.
 - Expired and revoked passes stop revealing the inviting resident after 24 hours.
