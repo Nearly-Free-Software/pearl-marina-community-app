@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
-import { ArrowLeft, MessageCircle, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, MessageCircle, Users } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { ConfirmForm } from "@/components/ui/confirm-form";
@@ -168,7 +168,12 @@ export default async function CommunityAccessPage({
         )}
       </section>
 
-      <p className="mt-8 text-sm leading-6 text-muted-foreground">
+      <Link href="/community-access/groups" className="mt-8 flex min-h-14 items-center justify-between gap-3 rounded-xl border bg-card p-4 font-medium shadow-sm">
+        <span>Find a WhatsApp group to join <LinkStatus label="Opening WhatsApp groups" /></span>
+        <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
+      </Link>
+
+      <p className="mt-6 text-sm leading-6 text-muted-foreground">
         Only you and the community volunteers can see this list.{" "}
         <Link href="/privacy/community-access" className="font-medium text-primary underline">How we use these details</Link>
       </p>

@@ -120,6 +120,7 @@ export default async function CommunityWorklistPage({
           <a href="#to-add-heading" className="inline-flex min-h-11 items-center rounded-full border bg-card px-4">To invite ({worklist.toAdd.length})</a>
           <a href="#to-remove-heading" className="inline-flex min-h-11 items-center rounded-full border bg-card px-4">To remove ({worklist.toRemove.length})</a>
           <a href="#estate-heading" className="inline-flex min-h-11 items-center rounded-full border bg-card px-4">Estate members</a>
+          <Link href="/dashboard/community-access/groups" className="inline-flex min-h-11 items-center rounded-full border bg-card px-4">Edit group list <LinkStatus label="Opening group editor" /></Link>
         </nav>
         {query.done && doneMessages[query.done] ? <p className="mt-5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800" role="status">{doneMessages[query.done]}</p> : null}
         {error ? <p className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p> : null}

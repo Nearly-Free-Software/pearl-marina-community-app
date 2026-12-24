@@ -1,0 +1,75 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { revalidatePath } from "next/cache";
+
+import { communityAccessEnabled } from "@/lib/community-access";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { parseSyncedWhatsappGroups, planWhatsappGroupSync } from "@/lib/whatsapp-groups";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+const MAX_BODY_BYTES = 512 * 1024;
+
+function digest(value: string) {
+  return createHash("sha256").update(value).digest();
+}
+
+/** The sync tool proves itself with a long shared secret; compared without leaking timing. */
+function authorised(request: Request) {
+  const secret = process.env.WHATSAPP_SYNC_SECRET ?? "";
+  if (secret.length < 32) return false;
+  return timingSafeEqual(digest(request.headers.get("authorization") ?? ""), digest(`Bearer ${secret}`));
+}
+
+/**
+ * Receives the community's groups as read from WhatsApp by the sync tool
+ * (tools/whatsapp-sync) and brings the app's list in line. It changes only
+ * names, join links and WhatsApp ids; new groups arrive hidden; nothing is
+ * deleted. With `"dryRun": true` it reports what it would do and changes nothing.
+ */
+export async function POST(request: Request) {
+  if (!communityAccessEnabled() || !authorised(request)) return new Response("Unauthorized", { status: 401 });
+
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) return Response.json({ ok: false, error: "The request is too large." }, { status: 413 });
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return Response.json({ ok: false, error: "The request is not valid JSON." }, { status: 400 });
+  }
+  const payload = (typeof body === "object" && body !== null ? body : {}) as { groups?: unknown; dryRun?: unknown };
+  const parsed = parseSyncedWhatsappGroups(payload.groups);
+  if (parsed.error !== undefined) return Response.json({ ok: false, error: parsed.error }, { status: 400 });
+  const dryRun = payload.dryRun === true;
+
+  const admin = createAdminClient();
+  const { data: existing, error: loadError } = await admin
+    .from("whatsapp_groups")
+    .select("id,name,invite_link,whatsapp_jid")
+    .order("id", { ascending: true })
+    .limit(1000);
+  if (loadError) return Response.json({ ok: false, error: "The list could not be read." }, { status: 503 });
+
+  const plan = planWhatsappGroupSync(existing ?? [], parsed.groups);
+  const report = { ...plan.report, failed: [] as string[] };
+  const headers = { "cache-control": "no-store" };
+  if (dryRun) return Response.json({ ok: true, dryRun: true, ...report }, { headers });
+
+  const syncedAt = new Date().toISOString();
+  for (const update of plan.updates) {
+    const { data: saved, error } = await admin.from("whatsapp_groups").update({ ...update.patch, synced_at: syncedAt }).eq("id", update.id).select("id");
+    // No row back means a volunteer removed the group a moment ago; say so rather than report success.
+    if (error || !saved?.length) report.failed.push(update.name);
+  }
+  for (const insert of plan.inserts) {
+    const { error } = await admin.from("whatsapp_groups").insert({ ...insert, synced_at: syncedAt });
+    if (error) report.failed.push(insert.name);
+  }
+  if (report.failed.length) console.error("[whatsapp-groups:sync] Some groups failed", { count: report.failed.length });
+
+  revalidatePath("/community-access/groups");
+  revalidatePath("/dashboard/community-access/groups");
+  const ok = report.failed.length === 0;
+  return Response.json({ ok, dryRun: false, ...report }, { status: ok ? 200 : 503, headers });
+}

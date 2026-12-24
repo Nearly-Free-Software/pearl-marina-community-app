@@ -12,6 +12,7 @@ const visitorLinkMigration = readFileSync(join(process.cwd(), "supabase/migratio
 const privateGuestPassMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224195551_private_guest_passes.sql"), "utf8");
 const accountDeletionMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260819161524_self_service_account_deletion.sql"), "utf8");
 const communityAccessMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224120000_community_access.sql"), "utf8");
+const whatsappGroupsMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224210000_whatsapp_groups.sql"), "utf8");
 const supabaseConfig = readFileSync(join(process.cwd(), "supabase/config.toml"), "utf8");
 const magicLinkTemplate = readFileSync(join(process.cwd(), "supabase/templates/magic-link.html"), "utf8");
 
@@ -223,5 +224,31 @@ describe("community access migration security", () => {
 
   it("only erases personal details once a person has been removed", () => {
     expect(communityAccessMigration).toContain("anonymized_at is null or (status = 'removed' and full_name is null and phone is null and note is null)");
+  });
+});
+
+describe("WhatsApp groups migration security", () => {
+  it("keeps the group list and its join links away from browser clients", () => {
+    expect(whatsappGroupsMigration).toContain("alter table public.whatsapp_groups enable row level security");
+    expect(whatsappGroupsMigration).toContain("revoke all on table public.whatsapp_groups from anon, authenticated");
+    expect(whatsappGroupsMigration).not.toMatch(/grant [^;]* to (anon|authenticated)/);
+    expect(whatsappGroupsMigration).not.toContain("create policy");
+  });
+
+  it("accepts only WhatsApp group links and does not block account deletion", () => {
+    expect(whatsappGroupsMigration).toContain("invite_link ~ '^https://chat\\.whatsapp\\.com/[A-Za-z0-9_-]{10,64}$'");
+    expect(whatsappGroupsMigration).toContain("updated_by uuid references auth.users(id) on delete set null");
+  });
+
+  it("seeds only links that pass the table's own check", () => {
+    const links = whatsappGroupsMigration.match(/'https:[^']*'/g) ?? [];
+    expect(links.length).toBeGreaterThan(20);
+    for (const link of links) expect(link).toMatch(/^'https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]{10,64}'$/);
+    expect(new Set(links).size).toBe(links.length);
+  });
+
+  it("lists private groups without handing out their links", () => {
+    expect(whatsappGroupsMigration).toMatch(/'Pearl Marina HOA Board'[^\n]*'by_invitation'\)/);
+    expect(whatsappGroupsMigration).toMatch(/'Pearl Marina Security Leadership'[^\n]*'by_invitation'\)/);
   });
 });
