@@ -46,10 +46,12 @@ export default async function CommunityAccessPage({
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("community_members")
-    .select("id,kind,full_name,phone,status,applied_at,removal_requested_at,created_at")
+    .select("id,kind,full_name,phone,status,applied_at,removal_requested_at,removed_at,created_at")
     .eq("sponsor_id", profile.id)
     .in("status", [...liveMemberStatuses, "removed"])
     .not("phone", "is", null)
+    // People still on the list come first, so old removals can never push them past the limit.
+    .order("removed_at", { ascending: false, nullsFirst: true })
     .order("created_at", { ascending: true })
     .limit(200);
 

@@ -228,6 +228,13 @@ as $$
 declare
   affected_phone text;
 begin
+  -- The account's auth user is already gone when this runs, and these rows are
+  -- updated again below, so drop the reference to it here; otherwise the
+  -- second update fails the created_by foreign key and blocks the deletion.
+  update public.community_members
+  set created_by = null
+  where created_by = old.id;
+
   for affected_phone in
     update public.community_members
     set status = 'orphaned', grace_until = now() + interval '30 days'
@@ -440,6 +447,19 @@ begin
     update public.community_members m
     set status = 'active', applied_at = now(), applied_by = p_actor
     where m.phone = target_phone and m.status = 'requested';
+    get diagnostics changed_rows = row_count;
+    -- A second volunteer ticking the same person is not an error.
+    if changed_rows = 0 and exists (
+      select 1 from public.community_members m
+      where m.phone = target_phone and m.status <> 'removed' and m.applied_at is not null
+    ) then
+      return 'ok';
+    end if;
+    if changed_rows = 0 then
+      return 'changed';
+    end if;
+    perform private.settle_community_phone(target_phone);
+    return 'ok';
   elsif p_action = 'not_added' then
     if exists (
       select 1 from public.community_members m
@@ -491,6 +511,7 @@ begin
     select distinct m.phone
     from public.community_members m
     where m.phone is not null and m.status in ('requested', 'removal_requested', 'orphaned')
+    order by m.phone
   loop
     perform private.settle_community_phone(open_phone);
     settled := settled + 1;

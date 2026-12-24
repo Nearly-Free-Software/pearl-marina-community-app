@@ -105,7 +105,6 @@ export async function removeCommunityMember(memberId: string) {
 
   revalidatePath("/community-access");
   if (outcome === "changed") redirect("/community-access");
-  // The wording must not reveal whether another home has also listed this person.
   redirect(`/community-access?removed=${outcome === "removed_never_added" ? "now" : "soon"}`);
 }
 

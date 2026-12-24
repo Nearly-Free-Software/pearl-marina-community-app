@@ -43,6 +43,8 @@ export function AddPeople({
   const [phone, setPhone] = useState("");
   const [consent, setConsent] = useState(false);
   const [canPickContact, setCanPickContact] = useState(false);
+  // React resets the form's fields after every submission; remounting the tick box keeps it in step with `consent`.
+  const [consentVersion, setConsentVersion] = useState(0);
 
   const [state, action] = useActionState(async (previous: AddMemberState, formData: FormData): Promise<AddMemberState> => {
     let result: AddMemberState;
@@ -55,6 +57,7 @@ export function AddPeople({
         field: formData.get("kind") === "self" ? "own_number" : undefined,
       };
     }
+    setConsentVersion((version) => version + 1);
     if (result.added) {
       setName("");
       setPhone("");
@@ -204,6 +207,7 @@ export function AddPeople({
                 <div>
                   <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm leading-6">
                     <input
+                      key={consentVersion}
                       ref={consentRef}
                       type="checkbox"
                       name="consent"

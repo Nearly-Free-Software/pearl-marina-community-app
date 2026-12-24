@@ -138,7 +138,7 @@ export type LookupState = {
 
 /**
  * Answers "is this number allowed in the community?" for an admin looking at a
- * WhatsApp join request. Deliberately never reveals who vouched for the number.
+ * WhatsApp join request. Shows the community and unit, but not the name of whoever vouched for the number.
  */
 export async function lookupMember(_state: LookupState, formData: FormData): Promise<LookupState> {
   await requireCommunityManager();
