@@ -81,6 +81,26 @@ export type HomeownerApplication = {
   created_at: string;
   updated_at: string;
 };
+export type WhatsappGroupSection = "estate" | "neighbourhood" | "services" | "committees";
+export type WhatsappGroupVisibility = "open" | "by_invitation" | "hidden";
+
+export type WhatsappGroup = {
+  id: string;
+  name: string;
+  purpose: string;
+  audience: string | null;
+  section: WhatsappGroupSection;
+  sub_community: SubCommunity | null;
+  invite_link: string | null;
+  sort_order: number;
+  visibility: WhatsappGroupVisibility;
+  whatsapp_jid: string | null;
+  synced_at: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type VisitorPass = {
   id: string;
   resident_id: string;
@@ -178,6 +198,12 @@ export type Database = {
         Update: Partial<CommunityMember>;
         Relationships: [];
       };
+      whatsapp_groups: {
+        Row: WhatsappGroup;
+        Insert: Pick<WhatsappGroup, "name" | "purpose"> & Partial<Omit<WhatsappGroup, "name" | "purpose">>;
+        Update: Partial<WhatsappGroup>;
+        Relationships: [];
+      };
       visitor_passes: {
         Row: VisitorPass;
         Insert: Omit<VisitorPass, "id" | "created_at" | "updated_at"> & {
@@ -237,6 +263,8 @@ export type Database = {
       homeowner_id_ocr_status: HomeownerIdOcrStatus;
       community_member_kind: CommunityMemberKind;
       community_member_status: CommunityMemberStatus;
+      whatsapp_group_section: WhatsappGroupSection;
+      whatsapp_group_visibility: WhatsappGroupVisibility;
     };
     CompositeTypes: Record<string, never>;
   };
