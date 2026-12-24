@@ -68,6 +68,26 @@ Homeowners, residents, and service providers can permanently delete their own ac
 
 Administrator and community manager accounts must be removed by a trusted system administrator so privileged access is transferred deliberately. Before deleting either role in **Supabase Dashboard → Authentication → Users**, confirm that another trusted privileged account remains. Use the same deletion path so reviewer and ID-access audit references are detached while timestamps remain. If the user has a linked homeowner application with an identification image, remove the object from the private `homeowner-identification` bucket first; do not manually delete only the profile row.
 
+### WhatsApp community access
+
+Homeowners list the people from their home who belong in the Pearl Marina WhatsApp community at `/community-access`; volunteers apply those choices on WhatsApp from the worklist at `/dashboard/community-access`. Nothing in the app talks to WhatsApp: the worklist is a to-do list a volunteer ticks off by hand.
+
+- The feature is hidden unless `COMMUNITY_ACCESS_ENABLED=true` is set (server-side, in Vercel and `.env.local`).
+- Set `COMMUNITY_WHATSAPP_INVITE_LINK` to the community invitation link an admin copies from the community's settings in WhatsApp (`https://chat.whatsapp.com/…`). The worklist's "Send invitation" button puts it in a ready-written message. Update the variable and redeploy whenever the link is reset.
+- Homeowners and administrators can list up to 10 people each. A number listed by several homeowners is added once and removed only when the last of them removes it.
+- When a homeowner deletes their account or is disabled, the people they listed who were already invited stay for 30 days so another homeowner can list them, then move to the worklist's "To remove". People still waiting for an invitation are dropped at once, and do not come back if the account is re-enabled; the homeowner adds them again.
+- A removed person's name and number are erased 30 days later by the daily **Community access upkeep** workflow, which calls `/api/cron/community-access` with the existing `CRON_SECRET`. Its second step fails on purpose when a worklist item has waited more than 8 days; GitHub emails whoever last edited the workflow's schedule, so that person should pass the reminder on. The worklist also marks overdue items.
+- Every change to the register goes through four database functions (`community_member_add`, `community_member_withdraw`, `community_phone_resolve`, `community_members_settle_all`) that lock on the phone number, so two people acting on the same number at once cannot leave it in a wrong state. Only the server's service role can call them.
+- "Estate members" on the worklist are people with no homeowner (estate staff, service providers, a tenant whose landlord is not on the app). Each needs a reason and a review date.
+
+Administrators see the worklist automatically. To let another volunteer work it, without giving them access to homeowner applications or ID documents:
+
+```sql
+update public.profiles
+set can_manage_community = true
+where email = 'volunteer@example.com';
+```
+
 ### Establish a community manager
 
 After the person already has an invited account, a trusted database administrator assigns the role:
@@ -173,6 +193,8 @@ npm run test:e2e
 ```
 
 With local Supabase running, also run `npm run db:test` and manually verify an invited-user login, expired-link handling, session refresh, sign-out, and disabled-user rejection.
+
+For WhatsApp community access, verify on a phone: adding your own number, adding someone by local number format (`0772…`), the "Tell them on WhatsApp" link, the 10-person limit, removal before and after a volunteer marks the person added, and that the worklist shows a number once when two homeowners list it.
 
 For guest access, verify pass creation, native sharing or copy fallback, reopening the same pass and sharing the retained link, opening the link on a second phone, immediate revocation, expiry behavior, and that invalid links reveal no names or phone numbers.
 

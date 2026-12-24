@@ -1,0 +1,35 @@
+name: Community access upkeep
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: community-access
+  cancel-in-progress: false
+
+jobs:
+  upkeep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Erase old removals and apply ended grace periods
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET"
+          curl --fail-with-body --silent --show-error \
+            --max-time 60 \
+            --output result.json \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            https://app.pearlmarina.org/api/cron/community-access
+          cat result.json
+      - name: WhatsApp worklist has items waiting more than 8 days
+        run: |
+          # This step fails on purpose as a reminder. Open the worklist at
+          # https://app.pearlmarina.org/dashboard/community-access and clear the overdue items.
+          grep -q '"staleWorklistItems":0[,}]' result.json

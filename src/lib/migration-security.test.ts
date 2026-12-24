@@ -10,6 +10,7 @@ const managerVisitorMigration = readFileSync(join(process.cwd(), "supabase/migra
 const homeownerIdMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260804180613_homeowner_id_verification.sql"), "utf8");
 const visitorLinkMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260806124724_store_encrypted_visitor_pass_links.sql"), "utf8");
 const accountDeletionMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260819161524_self_service_account_deletion.sql"), "utf8");
+const communityAccessMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224120000_community_access.sql"), "utf8");
 const supabaseConfig = readFileSync(join(process.cwd(), "supabase/config.toml"), "utf8");
 const magicLinkTemplate = readFileSync(join(process.cwd(), "supabase/templates/magic-link.html"), "utf8");
 
@@ -157,5 +158,54 @@ describe("account deletion migration privacy", () => {
     expect(accountDeletionMigration).toContain("set search_path = ''");
     expect(accountDeletionMigration).toContain("from public, anon, authenticated");
     expect(accountDeletionMigration).not.toContain("grant execute");
+  });
+});
+
+describe("community access migration security", () => {
+  it("enables RLS and never grants anonymous access", () => {
+    expect(communityAccessMigration).toContain("alter table public.community_members enable row level security");
+    expect(communityAccessMigration).toContain("revoke all on table public.community_members from anon, authenticated");
+    expect(communityAccessMigration).not.toMatch(/grant [^;]* to anon/);
+  });
+
+  it("lets browser clients read only a column subset of their own rows and change nothing", () => {
+    expect(communityAccessMigration).toContain("sponsor_id = (select auth.uid())");
+    expect(communityAccessMigration).toContain("profiles.access_status = 'active'");
+    expect(communityAccessMigration).not.toMatch(/grant (insert|update|delete|all)[^;]*community_members to authenticated/);
+    expect(communityAccessMigration).not.toContain("grant select on table public.community_members to authenticated");
+    const browserColumns = /grant select \(([^)]*)\) on table public\.community_members to authenticated/.exec(communityAccessMigration)?.[1] ?? "";
+    for (const column of ["note", "applied_by", "removed_by", "created_by", "consent_attested_at"]) {
+      expect(browserColumns).not.toContain(column);
+    }
+  });
+
+  it("keeps the worklist permission out of browser-updatable profile columns", () => {
+    expect(communityAccessMigration).toContain("add column can_manage_community boolean not null default false");
+    expect(communityAccessMigration).not.toContain("grant update");
+  });
+
+  it("caps each homeowner's list and keeps people when their homeowner leaves", () => {
+    expect(communityAccessMigration).toContain("if live_count >= 10 then");
+    expect(communityAccessMigration).toContain("references public.profiles(id) on delete set null");
+    expect(communityAccessMigration).toContain("before delete on public.profiles");
+    expect(communityAccessMigration).toContain("interval '30 days'");
+  });
+
+  it("locks down every function and lets only the server call the public ones", () => {
+    const created = communityAccessMigration.match(/create function (private|public)\.\w+/g) ?? [];
+    const revoked = communityAccessMigration.match(/revoke all on function (private|public)\.\w+/g) ?? [];
+    expect(created.length).toBe(9);
+    expect(revoked.length).toBe(created.length);
+    expect(communityAccessMigration.match(/set search_path = ''/g)?.length).toBe(created.length);
+    expect(communityAccessMigration.match(/grant execute on function public\.community_\w+\([^)]*\) to service_role/g)?.length).toBe(4);
+    expect(communityAccessMigration).not.toMatch(/grant execute[^;]*to (anon|authenticated)/);
+  });
+
+  it("serializes every change to a phone number", () => {
+    expect(communityAccessMigration.match(/pg_advisory_xact_lock/g)?.length).toBe(4);
+  });
+
+  it("only erases personal details once a person has been removed", () => {
+    expect(communityAccessMigration).toContain("anonymized_at is null or (status = 'removed' and full_name is null and phone is null and note is null)");
   });
 });
