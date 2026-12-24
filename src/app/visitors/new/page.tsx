@@ -24,7 +24,7 @@ export default async function NewVisitorPage() {
       <Card>
         <CardHeader>
           <CardTitle>Invite a guest</CardTitle>
-          <CardDescription>Create a time-limited visitor link to share with your guest.</CardDescription>
+          <CardDescription>Create a time-limited pass to share with your guest. You don’t need to say who it is for.</CardDescription>
         </CardHeader>
         <CardContent><VisitorForm requestKey={randomUUID()} /></CardContent>
       </Card>

@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { LinkStatus } from "@/components/ui/link-status";
 import { getAuthenticatedProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { canInviteGuests, formatKampalaDateTime, passDisplayStatus } from "@/lib/visitors";
+import { canInviteGuests, formatKampalaDateTime, passColumns, passDisplayStatus, passTitle } from "@/lib/visitors";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
   const supabase = await createClient();
   const { data } = await supabase
     .from("visitor_passes")
-    .select("*")
+    .select(passColumns)
     .order("created_at", { ascending: false })
     .limit(30);
   const passes = data ?? [];
@@ -45,11 +45,12 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
                   <CardContent className="flex items-center gap-4 p-4 sm:p-5">
                     <span className="grid size-11 shrink-0 place-items-center rounded-full bg-secondary"><QrCode className="size-5" /></span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{pass.guest_name}</p>
+                      <p className="truncate font-medium">{passTitle(pass.guest_name)}</p>
                       <p className="mt-1 text-xs text-muted-foreground">Until {formatKampalaDateTime(pass.valid_until)}</p>
+                      {pass.guest_name ? null : <p className="mt-0.5 text-xs text-muted-foreground">Created {formatKampalaDateTime(pass.created_at)}</p>}
                     </div>
                     <Badge className={status === "Active" ? "bg-primary text-primary-foreground" : ""}>{status}</Badge>
-                    <LinkStatus label={`Opening ${pass.guest_name}'s pass`} />
+                    <LinkStatus label={"Opening guest pass"} />
                   </CardContent>
                 </Card>
               </Link>

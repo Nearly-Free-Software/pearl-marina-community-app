@@ -5,8 +5,10 @@ import {
   decryptPassToken,
   encryptPassToken,
   hashPassToken,
+  normalizePassLabel,
+  passColumns,
   passDisplayStatus,
-  phonePattern,
+  passTitle,
   resolveValidityWindow,
   verificationCopy,
 } from "./visitors";
@@ -19,9 +21,16 @@ describe("visitor pass helpers", () => {
     expect(canInviteGuests("service_provider")).toBe(false);
   });
 
-  it("accepts international phone numbers only", () => {
-    expect(phonePattern.test("+256700000000")).toBe(true);
-    expect(phonePattern.test("0700000000")).toBe(false);
+  it("treats the pass label as optional", () => {
+    expect(normalizePassLabel(null)).toBeNull();
+    expect(normalizePassLabel("   ")).toBeNull();
+    expect(normalizePassLabel("  Plumber ")).toBe("Plumber");
+    expect(passTitle(null)).toBe("Guest pass");
+    expect(passTitle("Plumber")).toBe("Plumber");
+  });
+
+  it("does not read stored guest phone numbers", () => {
+    expect(passColumns).not.toContain("phone");
   });
 
   it("hashes bearer tokens without retaining their value", () => {

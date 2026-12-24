@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
-export function PassLink({ passUrl, guestName }: { passUrl: string; guestName: string }) {
+export function PassLink({ passUrl }: { passUrl: string }) {
   const [copied, setCopied] = useState(false);
 
   async function copy() {
@@ -17,7 +17,7 @@ export function PassLink({ passUrl, guestName }: { passUrl: string; guestName: s
   async function share() {
     if (navigator.share) {
       await navigator.share({
-        title: `Pearl Marina visitor pass for ${guestName}`,
+        title: "Pearl Marina visitor pass",
         text: `Here is your Pearl Marina visitor pass link. Open it at the gate to verify access.`,
         url: passUrl,
       });

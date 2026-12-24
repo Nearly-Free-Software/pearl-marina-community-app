@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -14,28 +14,19 @@ export function VisitorForm({ requestKey }: { requestKey: string }) {
   const [state, action, pending] = useActionState(createVisitorPass, initialState);
   const [duration, setDuration] = useState("today");
 
+  // React resets a form after its action runs, which would silently switch a rejected
+  // custom pass back to "today". Submitting here keeps what the homeowner entered.
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => action(formData));
+  }
+
   return (
-    <form action={action} className="space-y-6">
+    <form action={action} onSubmit={submit} className="space-y-6">
       <input type="hidden" name="request_key" value={requestKey} />
-      <div className="space-y-2">
-        <label className="text-sm font-medium" htmlFor="guest_name">Guest name</label>
-        <Input id="guest_name" name="guest_name" autoComplete="name" maxLength={100} required />
-      </div>
-      <div className="space-y-2">
-        <label className="text-sm font-medium" htmlFor="guest_phone">Phone number</label>
-        <Input
-          id="guest_phone"
-          name="guest_phone"
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
-          placeholder="+256 700 000000"
-          required
-        />
-        <p className="text-xs leading-5 text-muted-foreground">Include the country code. This number is never shown on the public pass.</p>
-      </div>
       <fieldset className="space-y-3">
-        <legend className="text-sm font-medium">Access duration</legend>
+        <legend className="text-sm font-medium">How long is the pass for?</legend>
         <div className="grid grid-cols-2 gap-3">
           {[
             ["today", "Today"],
@@ -72,12 +63,17 @@ export function VisitorForm({ requestKey }: { requestKey: string }) {
           <p className="text-xs text-muted-foreground sm:col-span-2">Times use East Africa Time.</p>
         </div>
       ) : null}
+      <div className="space-y-2">
+        <label className="text-sm font-medium" htmlFor="label">Label <span className="font-normal text-muted-foreground">(optional)</span></label>
+        <Input id="label" name="label" autoComplete="off" maxLength={100} placeholder="e.g. Saturday lunch" aria-describedby="label-help" />
+        <p id="label-help" className="text-xs leading-5 text-muted-foreground">Helps you tell your passes apart. It is not shown to security, managers, or your guest.</p>
+      </div>
       {state.error ? (
         <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{state.error}</p>
       ) : null}
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <Button asChild variant="outline"><Link href="/visitors">Cancel</Link></Button>
-        <PendingButton pendingLabel="Creating pass…" disabled={pending}>Create visitor pass</PendingButton>
+        <PendingButton pendingLabel="Creating pass…" disabled={pending}>Create guest pass</PendingButton>
       </div>
     </form>
   );

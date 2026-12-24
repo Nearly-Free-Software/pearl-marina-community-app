@@ -5,10 +5,20 @@ import type { CommunityRole, VisitorPassVerification } from "@/types/database";
 export type DurationChoice = "today" | "24_hours" | "custom";
 
 export const inviterRoles: CommunityRole[] = ["admin", "community_manager", "homeowner", "resident"];
-export const phonePattern = /^\+[1-9]\d{7,14}$/;
+export const passLabelMaxLength = 100;
+// Explicit so legacy contact details never leave the database.
+export const passColumns = "id, resident_id, guest_name, valid_from, valid_until, revoked_at, created_at";
 
 export function canInviteGuests(role: CommunityRole) {
   return inviterRoles.includes(role);
+}
+
+export function normalizePassLabel(value: unknown) {
+  return String(value ?? "").trim() || null;
+}
+
+export function passTitle(label: string | null) {
+  return label ?? "Guest pass";
 }
 
 export function createPassToken() {
