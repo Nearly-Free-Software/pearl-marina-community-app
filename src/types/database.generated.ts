@@ -286,7 +286,6 @@ export type Database = {
         Row: {
           created_at: string
           guest_name: string | null
-          guest_phone: string | null
           id: string
           request_key: string
           resident_id: string
@@ -299,7 +298,6 @@ export type Database = {
         Insert: {
           created_at?: string
           guest_name?: string | null
-          guest_phone?: string | null
           id?: string
           request_key: string
           resident_id: string
@@ -312,7 +310,6 @@ export type Database = {
         Update: {
           created_at?: string
           guest_name?: string | null
-          guest_phone?: string | null
           id?: string
           request_key?: string
           resident_id?: string
