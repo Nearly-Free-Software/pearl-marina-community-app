@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -14,8 +14,16 @@ export function VisitorForm({ requestKey }: { requestKey: string }) {
   const [state, action, pending] = useActionState(createVisitorPass, initialState);
   const [duration, setDuration] = useState("today");
 
+  // React resets a form after its action runs, which would silently switch a rejected
+  // custom pass back to "today". Submitting here keeps what the homeowner entered.
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => action(formData));
+  }
+
   return (
-    <form action={action} className="space-y-6">
+    <form action={action} onSubmit={submit} className="space-y-6">
       <input type="hidden" name="request_key" value={requestKey} />
       <fieldset className="space-y-3">
         <legend className="text-sm font-medium">How long is the pass for?</legend>
