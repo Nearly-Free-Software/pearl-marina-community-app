@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarDays, ClipboardCheck, Home, Link2, LogOut, ShieldCheck } from "lucide-react";
+import { CalendarDays, ClipboardCheck, Home, Link2, ListChecks, LogOut, MessageCircle, ShieldCheck } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { PendingButton } from "@/components/ui/pending-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getAuthenticatedProfile, roleLabels } from "@/lib/auth";
 import { signOut } from "@/app/login/actions";
+import { canManageCommunity, canSponsorMembers, communityAccessEnabled } from "@/lib/community-access";
 import { canInviteGuests } from "@/lib/visitors";
 import { DeleteAccountForm } from "./delete-account-form";
 
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const profile = await getAuthenticatedProfile();
+  const communityAccess = communityAccessEnabled();
   return (
     <main className="min-h-screen">
       <header className="border-b bg-card"><div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-5 sm:px-8"><div className="flex items-center gap-3"><span className="grid size-9 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">PM</span><span className="font-semibold tracking-tight">Pearl Marina</span></div><form action={signOut}><PendingButton pendingLabel="Signing out…" iconOnly variant="ghost" size="icon" aria-label="Sign out"><LogOut className="size-5" /></PendingButton></form></div></header>
@@ -27,10 +29,16 @@ export default async function DashboardPage() {
           ) : (
             <Card><CardHeader><div className="mb-2 grid size-10 place-items-center rounded-full bg-secondary"><CalendarDays className="size-5" /></div><CardTitle>Community services</CardTitle><CardDescription>Notices, requests, events, and other services will be added here next.</CardDescription></CardHeader><CardContent><div className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">Nothing needs your attention right now.</div></CardContent></Card>
           )}
+          {communityAccess && canSponsorMembers(profile.role) ? (
+            <Card><CardHeader><div className="mb-2 grid size-10 place-items-center rounded-full bg-secondary"><MessageCircle className="size-5" /></div><CardTitle>WhatsApp community</CardTitle><CardDescription>Choose who from your home is in the Pearl Marina WhatsApp community.</CardDescription></CardHeader><CardContent><Button asChild className="min-h-12 w-full"><Link href="/community-access">Add or remove people <LinkStatus label="Opening your WhatsApp list" /></Link></Button></CardContent></Card>
+          ) : null}
+          {communityAccess && canManageCommunity(profile) ? (
+            <Card><CardHeader><div className="mb-2 grid size-10 place-items-center rounded-full bg-secondary"><ListChecks className="size-5" /></div><CardTitle>WhatsApp worklist</CardTitle><CardDescription>Add and remove the people homeowners have listed, and check join requests.</CardDescription></CardHeader><CardContent><Button asChild className="min-h-12 w-full"><Link href="/dashboard/community-access">Open worklist <LinkStatus label="Opening worklist" /></Link></Button></CardContent></Card>
+          ) : null}
           {profile.role === "community_manager" ? (
             <Card><CardHeader><div className="mb-2 grid size-10 place-items-center rounded-full bg-secondary"><ClipboardCheck className="size-5" /></div><CardTitle>Homeowner applications</CardTitle><CardDescription>Review and activate homeowner access requests.</CardDescription></CardHeader><CardContent><Button asChild className="w-full"><Link href="/dashboard/applications">Review applications <LinkStatus label="Opening applications" /></Link></Button></CardContent></Card>
           ) : null}
-          <Card className="border-red-200 sm:col-span-2"><CardHeader><CardTitle className="text-red-800">Delete account</CardTitle><CardDescription>This permanently removes your account and revokes every visitor pass you created. This cannot be undone.</CardDescription></CardHeader><CardContent>{profile.role === "admin" || profile.role === "community_manager" ? <p className="rounded-lg bg-amber-50 p-4 text-sm leading-6 text-amber-900">Administrator and community manager accounts must be removed by a trusted system administrator. Contact the system administrator for assistance.</p> : <DeleteAccountForm email={profile.email} />}</CardContent></Card>
+          <Card className="border-red-200 sm:col-span-2"><CardHeader><CardTitle className="text-red-800">Delete account</CardTitle><CardDescription>This permanently removes your account and revokes every visitor pass you created. People you listed for the WhatsApp community will be removed from it after 30 days unless another homeowner lists them. This cannot be undone.</CardDescription></CardHeader><CardContent>{profile.role === "admin" || profile.role === "community_manager" ? <p className="rounded-lg bg-amber-50 p-4 text-sm leading-6 text-amber-900">Administrator and community manager accounts must be removed by a trusted system administrator. Contact the system administrator for assistance.</p> : <DeleteAccountForm email={profile.email} />}</CardContent></Card>
         </div>
       </div>
     </main>
