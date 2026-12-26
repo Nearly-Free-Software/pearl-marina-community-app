@@ -18,6 +18,7 @@ import {
   communityInviteLink,
   formatPhone,
   memberInviteMessage,
+  memberRelationLabels,
   whatsappChatLink,
   type WorklistItem,
 } from "@/lib/community-access";
@@ -99,6 +100,7 @@ export default async function CommunityWorklistPage({
       <p className="font-medium">{item.names.join(" / ") || "Name not recorded"}</p>
       <p className="mt-0.5 text-lg font-semibold tracking-tight">{formatPhone(item.phone)}</p>
       <p className="mt-1 text-sm text-muted-foreground">
+        {item.relations.length ? `${item.relations.map((relation) => memberRelationLabels[relation]).join(" / ")} · ` : ""}
         {item.subCommunities.length ? item.subCommunities.join(", ") : "Whole estate"}
         {item.isEstate ? " · Listed by the estate" : ""}
       </p>

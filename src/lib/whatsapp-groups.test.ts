@@ -27,6 +27,7 @@ function group(overrides: Partial<ListedWhatsappGroup>): ListedWhatsappGroup {
     invite_link: link,
     sort_order: 500,
     visibility: "open",
+    owners_only: false,
     ...overrides,
   };
 }
@@ -40,6 +41,7 @@ const form: WhatsappGroupFormValues = {
   invite_link: link,
   sort_order: "",
   visibility: "open",
+  owners_only: "",
 };
 
 describe("parseGroupInviteLink", () => {
@@ -80,6 +82,7 @@ describe("validateWhatsappGroup", () => {
       invite_link: link,
       sort_order: 500,
       visibility: "open",
+      owners_only: false,
     });
   });
 
@@ -409,5 +412,25 @@ describe("planWhatsappGroupSync", () => {
     );
     expect(plan.updates).toEqual([{ id: "1", name: "Block C", seen: true, patch: {} }]);
     expect(plan.report.skipped).toEqual([{ name: "Block C", reason: "Another listed group already has this name." }]);
+  });
+});
+
+describe("owners-only groups", () => {
+  it("reads the tick box and nothing else as owners only", () => {
+    expect(validateWhatsappGroup(form).data?.owners_only).toBe(false);
+    expect(validateWhatsappGroup({ ...form, owners_only: "yes" }).data?.owners_only).toBe(true);
+    expect(validateWhatsappGroup({ ...form, owners_only: "true" }).data?.owners_only).toBe(false);
+  });
+
+  it("says so in the message a homeowner shares", () => {
+    const plain = decodeURIComponent(whatsappGroupShareLink(group({ name: "Block C" })));
+    const owners = decodeURIComponent(whatsappGroupShareLink(group({ name: "Owners Only", owners_only: true })));
+    expect(plain).not.toContain("owners only");
+    expect(owners).toContain("(for owners only): " + link);
+  });
+
+  it("keeps the flag on what homeowners are given", () => {
+    const [shown] = whatsappGroupsForHomeowners([group({ name: "Owners Only", owners_only: true })]);
+    expect(shown.owners_only).toBe(true);
   });
 });

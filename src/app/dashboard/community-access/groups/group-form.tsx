@@ -21,7 +21,7 @@ import { saveWhatsappGroup, type GroupFormState } from "./actions";
 const initialState: GroupFormState = {};
 const fieldClass = "flex w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
 
-const blank: WhatsappGroupFormValues = { name: "", purpose: "", audience: "", section: "estate", sub_community: "", invite_link: "", sort_order: "", visibility: "open" };
+const blank: WhatsappGroupFormValues = { name: "", purpose: "", audience: "", section: "estate", sub_community: "", invite_link: "", sort_order: "", visibility: "open", owners_only: "" };
 
 /**
  * One form for both adding a group (no `group`) and editing an existing one.
@@ -40,6 +40,7 @@ export function GroupForm({ group }: { group?: ListedWhatsappGroup & { updated_a
         invite_link: group.invite_link ?? "",
         sort_order: String(group.sort_order),
         visibility: group.visibility,
+        owners_only: group.owners_only ? "yes" : "",
       }
     : blank;
   // After a failed attempt, show what was typed rather than what is stored.
@@ -72,6 +73,13 @@ export function GroupForm({ group }: { group?: ListedWhatsappGroup & { updated_a
           {whatsappGroupVisibilities.map((visibility) => <option key={visibility} value={visibility}>{whatsappGroupVisibilityLabels[visibility]}</option>)}
         </select>
       </div>
+      <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm leading-6">
+        <input type="checkbox" name="owners_only" value="yes" defaultChecked={values.owners_only === "yes"} className="mt-0.5 size-6 shrink-0 accent-primary" />
+        <span>
+          <span className="font-medium">Owners only.</span>{" "}
+          <span className="text-muted-foreground">Homeowners are told not to share it with tenants, family or staff, and “Check a number” says whether a person is an owner.</span>
+        </span>
+      </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <label htmlFor={`${prefix}_section`} className="text-sm font-medium">Listed under</label>

@@ -14,6 +14,7 @@ const deleteGuestPhoneMigration = readFileSync(join(process.cwd(), "supabase/mig
 const accountDeletionMigration = readFileSync(join(process.cwd(), "supabase/migrations/20260819161524_self_service_account_deletion.sql"), "utf8");
 const communityAccessMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224120000_community_access.sql"), "utf8");
 const whatsappGroupsMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224210000_whatsapp_groups.sql"), "utf8");
+const memberRelationMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261226120000_member_relation_and_owner_groups.sql"), "utf8");
 const supabaseConfig = readFileSync(join(process.cwd(), "supabase/config.toml"), "utf8");
 const magicLinkTemplate = readFileSync(join(process.cwd(), "supabase/templates/magic-link.html"), "utf8");
 
@@ -257,5 +258,35 @@ describe("WhatsApp groups migration security", () => {
   it("lists private groups without handing out their links", () => {
     expect(whatsappGroupsMigration).toMatch(/'Pearl Marina HOA Board'[^\n]*'by_invitation'\)/);
     expect(whatsappGroupsMigration).toMatch(/'Pearl Marina Security Leadership'[^\n]*'by_invitation'\)/);
+  });
+});
+
+describe("member relation and owners-only groups migration", () => {
+  it("lets browsers read the new column and change nothing", () => {
+    expect(memberRelationMigration).toContain("grant select (relation) on table public.community_members to authenticated");
+    expect(memberRelationMigration).not.toMatch(/grant (insert|update|delete|all)[^;]*to (anon|authenticated)/);
+    expect(memberRelationMigration).not.toMatch(/grant [^;]*whatsapp_groups[^;]* to (anon|authenticated)/);
+    expect(memberRelationMigration).not.toContain("create policy");
+  });
+
+  it("replaces the add function without opening it to browsers", () => {
+    expect(memberRelationMigration).toContain("drop function public.community_member_add(");
+    expect(memberRelationMigration).toContain("p_relation public.community_member_relation default null");
+    expect(memberRelationMigration).toContain("set search_path = ''");
+    expect(memberRelationMigration).toContain("pg_advisory_xact_lock");
+    expect(memberRelationMigration).toMatch(/revoke all on function public\.community_member_add\([^)]*community_member_relation\) from public, anon, authenticated/);
+    expect(memberRelationMigration).toMatch(/grant execute on function public\.community_member_add\([^)]*community_member_relation\) to service_role/);
+    expect(memberRelationMigration).not.toMatch(/grant execute[^;]*to (anon|authenticated)/);
+  });
+
+  it("makes a homeowner's own number an owner and keeps estate entries without a type", () => {
+    expect(memberRelationMigration).toContain("when p_kind = 'self' then 'owner'");
+    expect(memberRelationMigration).toContain("kind <> 'estate' or relation is null");
+    expect(memberRelationMigration).toContain("relation is not null and relation = 'owner'");
+  });
+
+  it("erases the relation with the rest of a person's details, whatever code runs the erase", () => {
+    expect(memberRelationMigration).toContain("if new.anonymized_at is not null then\n    new.relation = null;");
+    expect(memberRelationMigration).toContain("revoke all on function private.clear_erased_community_member_relation() from public, anon, authenticated");
   });
 });

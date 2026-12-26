@@ -36,6 +36,7 @@ export async function saveWhatsappGroup(state: GroupFormState, formData: FormDat
     invite_link: String(formData.get("invite_link") ?? ""),
     sort_order: String(formData.get("sort_order") ?? ""),
     visibility: String(formData.get("visibility") ?? ""),
+    owners_only: formData.get("owners_only") === "yes" ? "yes" : "",
   };
   // Returning what was typed lets the form restore it after an error.
   const fail = (error: string): GroupFormState => ({ error, values, attempt: (state.attempt ?? 0) + 1 });

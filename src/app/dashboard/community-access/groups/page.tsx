@@ -37,7 +37,7 @@ export default async function WhatsappGroupEditorPage({
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("whatsapp_groups")
-    .select("id,name,purpose,audience,section,sub_community,invite_link,sort_order,visibility,whatsapp_jid,synced_at,updated_at")
+    .select("id,name,purpose,audience,section,sub_community,invite_link,sort_order,visibility,owners_only,whatsapp_jid,synced_at,updated_at")
     .order("sort_order", { ascending: true })
     .limit(500);
 
@@ -94,7 +94,10 @@ export default async function WhatsappGroupEditorPage({
                 return (
                   <details key={group.id} id={`group-${group.id}`} open={query.group === group.id && query.done === "added" ? true : undefined} className="group scroll-mt-4 rounded-xl border bg-card shadow-sm">
                     <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
-                      <span className="min-w-0 break-words font-medium">{group.name}</span>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+                        <span className="break-words">{group.name}</span>
+                        {group.owners_only ? <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">Owners only</span> : null}
+                      </span>
                       <span className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted-foreground">
                         <span className={status === "No link" ? "text-amber-800" : undefined}>{group.sort_order} · {status}</span>
                         <span className="text-primary group-open:hidden">Edit</span>

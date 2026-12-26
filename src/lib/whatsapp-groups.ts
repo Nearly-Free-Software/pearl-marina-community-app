@@ -38,7 +38,7 @@ export function parseGroupInviteLink(input: string): string | null | undefined {
   return inviteLinkPattern.test(link) ? link : undefined;
 }
 
-export type WhatsappGroupInput = Pick<WhatsappGroup, "name" | "purpose" | "audience" | "section" | "sub_community" | "invite_link" | "sort_order" | "visibility">;
+export type WhatsappGroupInput = Pick<WhatsappGroup, "name" | "purpose" | "audience" | "section" | "sub_community" | "invite_link" | "sort_order" | "visibility" | "owners_only">;
 
 export type WhatsappGroupFormValues = {
   name: string;
@@ -49,6 +49,8 @@ export type WhatsappGroupFormValues = {
   invite_link: string;
   sort_order: string;
   visibility: string;
+  /** "yes" when the box is ticked. */
+  owners_only: string;
 };
 
 export function validateWhatsappGroup(values: WhatsappGroupFormValues):
@@ -79,11 +81,12 @@ export function validateWhatsappGroup(values: WhatsappGroupFormValues):
       invite_link: link,
       sort_order: sortText ? Number(sortText) : 500,
       visibility: values.visibility as WhatsappGroupVisibility,
+      owners_only: values.owners_only === "yes",
     },
   };
 }
 
-export type ListedWhatsappGroup = Pick<WhatsappGroup, "id" | "name" | "purpose" | "audience" | "section" | "sub_community" | "invite_link" | "sort_order" | "visibility">;
+export type ListedWhatsappGroup = Pick<WhatsappGroup, "id" | "name" | "purpose" | "audience" | "section" | "sub_community" | "invite_link" | "sort_order" | "visibility" | "owners_only">;
 
 /** What a homeowner is given: hidden groups are dropped and invitation-only groups lose their link. */
 export function whatsappGroupsForHomeowners(groups: ListedWhatsappGroup[]): ListedWhatsappGroup[] {
@@ -123,8 +126,8 @@ export function whatsappGroupMatches(group: Pick<WhatsappGroup, "name" | "purpos
 }
 
 /** Opens WhatsApp with a ready-written message, so a homeowner can pick who from their home to send a group to. */
-export function whatsappGroupShareLink(group: Pick<WhatsappGroup, "name" | "invite_link">) {
-  const message = `Join the “${group.name}” group in the Pearl Marina WhatsApp community: ${group.invite_link}`;
+export function whatsappGroupShareLink(group: Pick<WhatsappGroup, "name" | "invite_link"> & { owners_only?: boolean }) {
+  const message = `Join the “${group.name}” group in the Pearl Marina WhatsApp community${group.owners_only ? " (for owners only)" : ""}: ${group.invite_link}`;
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
