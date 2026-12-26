@@ -86,12 +86,17 @@ Once a month is plenty otherwise.
 
 - **"not in a community whose name contains…"**: set `WHATSAPP_COMMUNITY_NAME`
   in `.env` to part of the name the tool prints.
-- **Many groups say NO LINK**: the account is not an admin of those groups.
+- **Many groups say NO LINK**: the account is not an admin of those groups. Being
+  an admin of the community is not enough: WhatsApp gives a group's join link
+  only to that group's own admins.
+- **"WhatsApp asked for a pause"**: WhatsApp limits how fast join links can be
+  read. Leave the tool running; it waits and carries on by itself.
 - **"The app refused the request"**: the two copies of the secret differ or are
   shorter than 32 characters, `COMMUNITY_ACCESS_ENABLED` is not `true` in
   Vercel, or the app was not redeployed after the variable was set.
 - **"WhatsApp stopped answering"**: the tool stops rather than send a half-read
-  list. Wait a few minutes and run it again.
+  list. Wait a while and run it again: links read in the last two hours are
+  remembered, so it carries on from where it stopped.
 - **The QR code never connects**: delete `tools/whatsapp-sync/.auth` and run again.
 - WhatsApp changes its protocol from time to time. If the tool stops connecting,
   update the client with `npm install baileys@latest` and try again.
