@@ -6,7 +6,7 @@
 // never changes a group. It uses an unofficial WhatsApp client, so run it with
 // a dedicated admin number, not a personal one.
 
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,6 +16,11 @@ import qrcode from "qrcode-terminal";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const authDir = join(here, ".auth");
+// Join links already read, kept briefly so a run that WhatsApp interrupts can carry on where it stopped.
+const linksFile = join(authDir, "join-links.json");
+const LINKS_KEPT_FOR_MS = 2 * 60 * 60 * 1000;
+// How long to wait each time WhatsApp says to slow down, before giving up.
+const SLOW_DOWN_WAITS_MS = [60_000, 180_000, 420_000];
 const args = new Set(process.argv.slice(2));
 
 if (args.has("--help") || args.has("-h")) {
@@ -124,13 +129,42 @@ let connectionLost = false;
  * list must never be sent to the app.
  */
 async function inviteCode(ask) {
-  try {
-    return (await ask()) ?? null;
-  } catch (error) {
-    const code = Number(error?.data ?? error?.output?.statusCode);
-    if (!connectionLost && [401, 403, 404].includes(code)) return null;
-    fail(`WhatsApp stopped answering while the join links were being read (${connectionLost ? "the connection dropped" : `code ${code || "unknown"}`}). Nothing was sent to the app. Wait a few minutes and run it again.`);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return (await ask()) ?? null;
+    } catch (error) {
+      const code = Number(error?.data ?? error?.output?.statusCode);
+      if (!connectionLost && [401, 403, 404].includes(code)) return null;
+      if (!connectionLost && code === 429 && attempt < SLOW_DOWN_WAITS_MS.length) {
+        const wait = SLOW_DOWN_WAITS_MS[attempt];
+        process.stdout.write(`\nWhatsApp asked for a pause. Waiting ${Math.round(wait / 60_000)} min, then carrying on (leave this running)...\n`);
+        await pause(wait);
+        continue;
+      }
+      fail(`WhatsApp stopped answering while the join links were being read (${connectionLost ? "the connection dropped" : `code ${code || "unknown"}`}). Nothing was sent to the app. Wait a while and run it again: it carries on from where it stopped.`);
+    }
   }
+}
+
+/**
+ * Join links read in the last couple of hours, by WhatsApp group id. Only links
+ * that were found are kept: a group that had none is asked about again, because
+ * the account may have been made an admin there since.
+ */
+function loadKeptLinks() {
+  try {
+    const kept = JSON.parse(readFileSync(linksFile, "utf8"));
+    if (Date.now() - kept.savedAt < LINKS_KEPT_FOR_MS && kept.links && typeof kept.links === "object") {
+      return { savedAt: kept.savedAt, links: new Map(Object.entries(kept.links).filter(([, link]) => typeof link === "string")) };
+    }
+  } catch {
+    // Nothing kept, or unreadable: read everything again.
+  }
+  return { savedAt: Date.now(), links: new Map() };
+}
+
+function keepLinks(links, savedAt) {
+  writeFileSync(linksFile, JSON.stringify({ savedAt, links: Object.fromEntries(links) }), { mode: 0o600 });
 }
 
 /** Finds the community and returns its groups with join links, as far as this account can read them. */
@@ -161,16 +195,24 @@ async function readGroups(socket) {
     if (group.id && !members.has(group.id)) members.set(group.id, { id: group.id, subject: group.subject, notJoined: true });
   }
 
+  const { savedAt: keptSince, links: kept } = loadKeptLinks();
+  if (kept.size > 0) console.log(`Carrying on: ${kept.size} join links were already read in the last two hours.`);
   const groups = [];
   for (const group of [...members.values()].sort((a, b) => a.subject.localeCompare(b.subject, "en", { numeric: true }))) {
     let inviteLink = null;
-    if (!group.notJoined) {
+    if (kept.has(group.id)) {
+      inviteLink = kept.get(group.id);
+    } else if (!group.notJoined) {
       const code = await inviteCode(() => socket.groupInviteCode(group.id))
         // The announcements group is joined through the community's own invitation.
         ?? (group.isCommunityAnnounce ? await inviteCode(() => socket.communityInviteCode(community.id)) : null);
       if (code) inviteLink = `https://chat.whatsapp.com/${code}`;
-      // A short, uneven pause keeps this well within what a person tapping through the app would do.
-      await pause(700 + Math.floor(Math.random() * 600));
+      if (inviteLink) {
+        kept.set(group.id, inviteLink);
+        keepLinks(kept, keptSince);
+      }
+      // An uneven pause keeps this within what a person tapping through the app would do.
+      await pause(2500 + Math.floor(Math.random() * 2000));
     }
     groups.push({ jid: group.id, name: group.subject, description: group.desc ?? null, inviteLink, announcements: group.isCommunityAnnounce === true });
     process.stdout.write(".");
