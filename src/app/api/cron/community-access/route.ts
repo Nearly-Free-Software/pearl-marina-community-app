@@ -25,11 +25,11 @@ export async function GET(request: Request) {
   if (settleError) counts.failures += 1;
   else counts.settled = settled ?? 0;
 
-  // Erase the name, number, and note of people removed more than the retention period ago.
+  // Erase the name, number, note, and connection to the home of people removed more than the retention period ago.
   const retentionCutoff = new Date(now.getTime() - COMMUNITY_REMOVAL_RETENTION_DAYS * DAY).toISOString();
   const { data: anonymized, error: anonymizeError } = await admin
     .from("community_members")
-    .update({ full_name: null, phone: null, note: null, anonymized_at: now.toISOString() })
+    .update({ full_name: null, phone: null, note: null, relation: null, anonymized_at: now.toISOString() })
     .eq("status", "removed")
     .lte("removed_at", retentionCutoff)
     .is("anonymized_at", null)

@@ -35,7 +35,10 @@ export function GroupList({ sections }: { sections: Section[] }) {
           <ul className="space-y-3">
             {section.groups.map((group) => (
               <li key={group.id} className="rounded-xl border bg-card p-4 shadow-sm">
-                <p className="break-words font-medium">{group.name}</p>
+                <p className="flex flex-wrap items-center gap-2 font-medium">
+                  <span className="break-words">{group.name}</span>
+                  {group.owners_only ? <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">Owners only</span> : null}
+                </p>
                 <p className="mt-1 break-words text-sm leading-6 text-muted-foreground">{group.purpose}</p>
                 {group.audience ? <p className="mt-1 break-words text-sm leading-6 text-muted-foreground"><span className="font-medium text-foreground">For:</span> {group.audience}</p> : null}
                 {group.invite_link ? (
@@ -51,7 +54,11 @@ export function GroupList({ sections }: { sections: Section[] }) {
                       </a>
                     </Button>
                   </div>
-                ) : (
+                ) : null}
+                {group.invite_link && group.owners_only ? (
+                  <p className="mt-2 text-sm leading-6 text-muted-foreground">This group is for owners. Share it only with someone who owns your home with you; volunteers turn down other requests.</p>
+                ) : null}
+                {group.invite_link ? null : (
                   <p className="mt-3 rounded-lg bg-secondary p-3 text-sm leading-6">
                     {group.visibility === "by_invitation"
                       ? "Members of this group are invited. If you think you should be in it, ask the community manager or your HOA committee."

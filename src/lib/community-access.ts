@@ -1,11 +1,54 @@
-import type { CommunityMember, CommunityMemberStatus, CommunityRole, Profile, SubCommunity } from "@/types/database";
+import type { CommunityMember, CommunityMemberRelation, CommunityMemberStatus, CommunityRole, Profile, SubCommunity } from "@/types/database";
 
-export const COMMUNITY_ACCESS_PRIVACY_VERSION = "2026-12-24";
+export const COMMUNITY_ACCESS_PRIVACY_VERSION = "2026-12-26";
 export const COMMUNITY_MEMBER_LIMIT = 10;
 export const COMMUNITY_REMOVAL_RETENTION_DAYS = 30;
 export const COMMUNITY_WORKLIST_STALE_DAYS = 8;
 
 export const liveMemberStatuses: CommunityMemberStatus[] = ["requested", "active", "removal_requested"];
+
+export const memberRelations = ["owner", "family", "tenant", "staff"] as const satisfies readonly CommunityMemberRelation[];
+
+export const memberRelationLabels: Record<CommunityMemberRelation, string> = {
+  owner: "Owner",
+  family: "Family",
+  tenant: "Tenant",
+  staff: "Staff",
+};
+
+/** The line under each choice when a homeowner says who someone is. */
+export const memberRelationHints: Record<CommunityMemberRelation, string> = {
+  owner: "Owns this home with me",
+  family: "My family living here",
+  tenant: "Rents this home, or their family",
+  staff: "Works for this home",
+};
+
+export function parseMemberRelation(value: unknown): CommunityMemberRelation | null {
+  return memberRelations.includes(value as CommunityMemberRelation) ? (value as CommunityMemberRelation) : null;
+}
+
+export type OwnersOnlyAnswer = "yes" | "no" | "unknown";
+
+/**
+ * Sums up every current listing of one number: who the person is said to be,
+ * and whether they may join a group that is for owners only. One home calling
+ * them an owner is enough. A listing made before the question was asked leaves
+ * it unknown, and so does an owner whose homeowner account has since been
+ * closed or switched off: a volunteer should check before trusting that one.
+ */
+export function summariseListings(rows: Pick<CommunityMember, "kind" | "relation" | "status">[]): { relations: CommunityMemberRelation[]; ownersOnly: OwnersOnlyAnswer } {
+  const relationOf = (row: Pick<CommunityMember, "kind" | "relation">) => (row.kind === "self" ? "owner" : row.relation);
+  const said = new Set(rows.map(relationOf));
+  const relations = memberRelations.filter((relation) => said.has(relation));
+  const current = (row: Pick<CommunityMember, "status">) => row.status === "requested" || row.status === "active";
+  const ownersOnly = rows.some((row) => current(row) && relationOf(row) === "owner")
+    ? "yes"
+    : rows.some((row) => relationOf(row) === "owner" || (row.kind === "sponsored" && row.relation === null))
+      ? "unknown"
+      : "no";
+  return { relations, ownersOnly };
+}
 
 const phonePattern = /^\+[1-9]\d{7,14}$/;
 
@@ -63,7 +106,7 @@ export function isInWhatsApp(members: MemberState[]) {
 
 export type WorklistMember = Pick<
   CommunityMember,
-  "id" | "sponsor_id" | "kind" | "full_name" | "phone" | "sub_community" | "status" | "note" | "review_by" | "applied_at" | "removal_requested_at" | "grace_until" | "created_at"
+  "id" | "sponsor_id" | "kind" | "relation" | "full_name" | "phone" | "sub_community" | "status" | "note" | "review_by" | "applied_at" | "removal_requested_at" | "grace_until" | "created_at"
 >;
 
 export type WorklistItem = {
@@ -74,6 +117,8 @@ export type WorklistItem = {
   subCommunities: SubCommunity[];
   sponsorIds: string[];
   isEstate: boolean;
+  /** Who their homeowners say they are; empty when nobody has said. */
+  relations: CommunityMemberRelation[];
   waitingSince: string;
   graceUntil: string | null;
   /** For removals: why this person is leaving. */
@@ -116,6 +161,7 @@ export function buildWorklist(members: WorklistMember[], now = new Date()): Work
       subCommunities: unique(source.map((row) => row.sub_community)),
       sponsorIds: unique(source.map((row) => row.sponsor_id)),
       isEstate: source.some((row) => row.kind === "estate"),
+      relations: summariseListings(source).relations,
       waitingSince: waitingSince ?? source[0].created_at,
       graceUntil: oldest(source.map((row) => row.grace_until)) ?? null,
       reason: null,

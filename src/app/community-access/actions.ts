@@ -10,14 +10,16 @@ import {
   communityAccessEnabled,
   COMMUNITY_ACCESS_PRIVACY_VERSION,
   COMMUNITY_MEMBER_LIMIT,
+  liveMemberStatuses,
   normalizePhone,
+  parseMemberRelation,
 } from "@/lib/community-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type AddMemberState = {
   error?: string;
   /** Which field the error belongs to, so the form can show it there. */
-  field?: "full_name" | "phone" | "consent" | "own_number";
+  field?: "full_name" | "phone" | "relation" | "consent" | "own_number";
   added?: { id: string; name: string; phone: string; inCommunity: boolean; isSelf: boolean };
 };
 
@@ -49,8 +51,10 @@ export async function addCommunityMember(_state: AddMemberState, formData: FormD
   if (!ownNumberButton && (!typedName || typedName.length > 100)) return { error: "Please enter their name.", field: "full_name" };
   if (!phone) return { error: "That number does not look complete. Try it like 0772 123456.", field: "phone" };
 
-  // Listing your own number needs no tick box; everyone else's does.
+  // Listing your own number needs no tick box and no "who are they"; everyone else's does.
   const isSelf = ownPhone !== null && phone === ownPhone;
+  const relation = isSelf ? "owner" : parseMemberRelation(formData.get("relation"));
+  if (!relation) return { error: "Please choose who they are.", field: "relation" };
   if (!isSelf && formData.get("consent") !== "yes") {
     return { error: "Please tick the box to confirm they know.", field: "consent" };
   }
@@ -68,6 +72,7 @@ export async function addCommunityMember(_state: AddMemberState, formData: FormD
     p_privacy_notice_version: COMMUNITY_ACCESS_PRIVACY_VERSION,
     p_note: null,
     p_review_by: null,
+    p_relation: relation,
   });
 
   if (error?.message?.includes("community_member_limit")) {
@@ -138,4 +143,26 @@ export async function keepCommunityMember(memberId: string) {
   revalidatePath("/community-access");
   if (error || data?.[0]?.outcome !== "kept") redirect("/community-access?error=1");
   redirect("/community-access?kept=1");
+}
+
+/** Says who a listed person is: an owner, family, a tenant or staff. A homeowner's own number is always an owner. */
+export async function setMemberRelation(memberId: string, value: string) {
+  const profile = await requireSponsor();
+  const relation = parseMemberRelation(value);
+  if (!uuidPattern.test(memberId) || !relation) redirect("/community-access");
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("community_members")
+    // The notice in force now is the one that covers keeping this detail.
+    .update({ relation, privacy_notice_version: COMMUNITY_ACCESS_PRIVACY_VERSION })
+    .eq("id", memberId)
+    .eq("sponsor_id", profile.id)
+    .eq("kind", "sponsored")
+    .in("status", liveMemberStatuses)
+    .select("id");
+  if (error) console.error("[community-access:relation] Failed", { code: error.code });
+
+  revalidatePath("/community-access");
+  redirect(error || !data?.length ? "/community-access?error=1" : `/community-access?saved=${memberId}`);
 }

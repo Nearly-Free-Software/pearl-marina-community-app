@@ -12,6 +12,8 @@ import {
   memberDisplay,
   memberNoticeMessage,
   normalizePhone,
+  parseMemberRelation,
+  summariseListings,
   stillWanted,
   daysWaiting,
   whatsappChatLink,
@@ -27,6 +29,7 @@ function member(overrides: Partial<WorklistMember>): WorklistMember {
     id: `00000000-0000-4000-8000-${String(counter).padStart(12, "0")}`,
     sponsor_id: "sponsor-a",
     kind: "sponsored",
+    relation: null,
     full_name: "Sarah Namutebi",
     phone: "+256772123456",
     sub_community: "Kingswood Park",
@@ -215,5 +218,56 @@ describe("WhatsApp links", () => {
     expect(message).toContain("Hi Sarah.");
     expect(message).toContain("It’s Aaron T.");
     expect(message).toContain("https://app.pearlmarina.org/privacy/community-access");
+  });
+});
+
+describe("who a listed person is", () => {
+  it("accepts only the four known answers", () => {
+    expect(parseMemberRelation("tenant")).toBe("tenant");
+    expect(parseMemberRelation("owner")).toBe("owner");
+    expect(parseMemberRelation("landlord")).toBeNull();
+    expect(parseMemberRelation("")).toBeNull();
+    expect(parseMemberRelation(null)).toBeNull();
+  });
+
+  it("lets a tenant into the community but not into owners-only groups", () => {
+    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "tenant" }])).toEqual({ relations: ["tenant"], ownersOnly: "no" });
+    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "family" }, { kind: "sponsored", status: "active", relation: "staff" }])).toEqual({ relations: ["family", "staff"], ownersOnly: "no" });
+  });
+
+  it("treats a homeowner's own number and a listed co-owner as owners", () => {
+    expect(summariseListings([{ kind: "self", status: "active", relation: "owner" }]).ownersOnly).toBe("yes");
+    // Rows written before the question existed have no answer, but a homeowner's own number is still an owner.
+    expect(summariseListings([{ kind: "self", status: "active", relation: null }])).toEqual({ relations: ["owner"], ownersOnly: "yes" });
+    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "owner" }]).ownersOnly).toBe("yes");
+  });
+
+  it("counts one home calling them an owner as enough", () => {
+    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "tenant" }, { kind: "sponsored", status: "active", relation: "owner" }])).toEqual({ relations: ["owner", "tenant"], ownersOnly: "yes" });
+  });
+
+  it("does not guess for people listed before the question was asked", () => {
+    expect(summariseListings([{ kind: "sponsored", status: "active", relation: null }])).toEqual({ relations: [], ownersOnly: "unknown" });
+    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "tenant" }, { kind: "sponsored", status: "active", relation: null }]).ownersOnly).toBe("unknown");
+  });
+
+  it("asks the volunteer to check when the owner's homeowner account is closed or switched off", () => {
+    expect(summariseListings([{ kind: "self", status: "orphaned", relation: "owner" }])).toEqual({ relations: ["owner"], ownersOnly: "unknown" });
+    expect(summariseListings([{ kind: "sponsored", status: "orphaned", relation: "owner" }]).ownersOnly).toBe("unknown");
+    expect(summariseListings([{ kind: "sponsored", status: "orphaned", relation: "owner" }, { kind: "sponsored", status: "requested", relation: "owner" }]).ownersOnly).toBe("yes");
+    expect(summariseListings([{ kind: "sponsored", status: "orphaned", relation: "tenant" }]).ownersOnly).toBe("no");
+  });
+
+  it("never treats an estate entry as an owner", () => {
+    expect(summariseListings([{ kind: "estate", status: "active", relation: null }])).toEqual({ relations: [], ownersOnly: "no" });
+  });
+
+  it("shows the worklist who each person is", () => {
+    const worklist = buildWorklist([
+      member({ phone: "+256772000001", relation: "tenant" }),
+      member({ phone: "+256772000001", sponsor_id: "sponsor-b", relation: "family" }),
+      member({ phone: "+256772000002" }),
+    ], now);
+    expect(worklist.toAdd.map((item) => item.relations)).toEqual([["family", "tenant"], []]);
   });
 });

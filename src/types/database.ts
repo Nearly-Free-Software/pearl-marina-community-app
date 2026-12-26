@@ -10,6 +10,7 @@ export type HomeownerApplicationStatus = "pending" | "approved" | "rejected" | "
 export type HomeownerIdOcrStatus = "pending" | "name_found" | "no_name" | "failed";
 
 export type CommunityMemberKind = "self" | "sponsored" | "estate";
+export type CommunityMemberRelation = "owner" | "family" | "tenant" | "staff";
 export type CommunityMemberStatus = "requested" | "active" | "removal_requested" | "removed" | "orphaned";
 
 export type Profile = {
@@ -29,6 +30,7 @@ export type CommunityMember = {
   id: string;
   sponsor_id: string | null;
   kind: CommunityMemberKind;
+  relation: CommunityMemberRelation | null;
   full_name: string | null;
   phone: string | null;
   sub_community: SubCommunity | null;
@@ -94,6 +96,7 @@ export type WhatsappGroup = {
   invite_link: string | null;
   sort_order: number;
   visibility: WhatsappGroupVisibility;
+  owners_only: boolean;
   whatsapp_jid: string | null;
   synced_at: string | null;
   updated_by: string | null;
@@ -239,6 +242,7 @@ export type Database = {
           p_privacy_notice_version: string | null;
           p_note: string | null;
           p_review_by: string | null;
+          p_relation?: CommunityMemberRelation | null;
         };
         Returns: { member_id: string | null; member_status: CommunityMemberStatus | null; outcome: "added" | "kept" | "duplicate" | "rate_limited" }[];
       };

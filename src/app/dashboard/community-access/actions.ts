@@ -10,10 +10,12 @@ import {
   isInWhatsApp,
   normalizePhone,
   stillWanted,
+  summariseListings,
+  type OwnersOnlyAnswer,
 } from "@/lib/community-access";
 import { subCommunities } from "@/lib/homeowner-applications";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { SubCommunity } from "@/types/database";
+import type { CommunityMemberRelation, SubCommunity } from "@/types/database";
 
 const WORKLIST = "/dashboard/community-access";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -130,8 +132,12 @@ export type LookupState = {
     leaving: boolean;
     subCommunities: SubCommunity[];
     isEstate: boolean;
-    /** The number belongs to a homeowner, which matters for owner-only groups. */
-    isHomeowner: boolean;
+    /** Who their homeowners say they are; empty when nobody has said. */
+    relations: CommunityMemberRelation[];
+    /** Whether they may join a group that is for owners only. */
+    ownersOnly: OwnersOnlyAnswer;
+    /** The groups that answer applies to. */
+    ownersOnlyGroups: string[];
     units: string[];
   };
 };
@@ -148,7 +154,7 @@ export async function lookupMember(_state: LookupState, formData: FormData): Pro
   const admin = createAdminClient();
   const { data: rows, error } = await admin
     .from("community_members")
-    .select("status,applied_at,grace_until,sub_community,kind,sponsor_id")
+    .select("status,applied_at,grace_until,sub_community,kind,relation,sponsor_id")
     .eq("phone", phone)
     .neq("status", "removed");
   if (error) return { error: "The lookup failed. Please try again." };
@@ -160,6 +166,10 @@ export async function lookupMember(_state: LookupState, formData: FormData): Pro
   const { data: sponsors } = sponsorIds.length
     ? await admin.from("profiles").select("unit_number").in("id", sponsorIds)
     : { data: [] };
+  const { data: ownerGroups } = wanted.length
+    ? await admin.from("whatsapp_groups").select("name").eq("owners_only", true).order("sort_order", { ascending: true }).limit(50)
+    : { data: [] };
+  const summary = summariseListings(wanted);
   return {
     result: {
       phone,
@@ -168,7 +178,9 @@ export async function lookupMember(_state: LookupState, formData: FormData): Pro
       leaving: wanted.length === 0 && open.length > 0,
       subCommunities: [...new Set(wanted.flatMap((row) => (row.sub_community ? [row.sub_community] : [])))],
       isEstate: wanted.some((row) => row.kind === "estate"),
-      isHomeowner: wanted.some((row) => row.kind === "self"),
+      relations: summary.relations,
+      ownersOnly: summary.ownersOnly,
+      ownersOnlyGroups: (ownerGroups ?? []).map((group) => group.name),
       units: [...new Set((sponsors ?? []).flatMap((sponsor) => (sponsor.unit_number ? [sponsor.unit_number] : [])))],
     },
   };

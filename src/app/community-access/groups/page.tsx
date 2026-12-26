@@ -31,7 +31,7 @@ export default async function WhatsappGroupsPage() {
   const [{ data, error }, { count: ownListings }] = await Promise.all([
     admin
       .from("whatsapp_groups")
-      .select("id,name,purpose,audience,section,sub_community,invite_link,sort_order,visibility")
+      .select("id,name,purpose,audience,section,sub_community,invite_link,sort_order,visibility,owners_only")
       .neq("visibility", "hidden")
       .order("sort_order", { ascending: true })
       .limit(500),

@@ -17,11 +17,13 @@ import {
   liveMemberStatuses,
   memberDisplay,
   memberNoticeMessage,
+  memberRelationLabels,
+  memberRelations,
   whatsappChatLink,
 } from "@/lib/community-access";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
-import { keepCommunityMember, removeCommunityMember } from "./actions";
+import { keepCommunityMember, removeCommunityMember, setMemberRelation } from "./actions";
 import { AddPeople } from "./add-people";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +39,7 @@ const badgeTone = {
 export default async function CommunityAccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ removed?: string; kept?: string; error?: string }>;
+  searchParams: Promise<{ removed?: string; kept?: string; saved?: string; error?: string }>;
 }) {
   const profile = await getAuthenticatedProfile();
   if (!communityAccessEnabled() || !canSponsorMembers(profile.role)) redirect("/dashboard");
@@ -46,7 +48,7 @@ export default async function CommunityAccessPage({
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("community_members")
-    .select("id,kind,full_name,phone,status,applied_at,removal_requested_at,removed_at,created_at")
+    .select("id,kind,relation,full_name,phone,status,applied_at,removal_requested_at,removed_at,created_at")
     .eq("sponsor_id", profile.id)
     .in("status", [...liveMemberStatuses, "removed"])
     .not("phone", "is", null)
@@ -72,6 +74,7 @@ export default async function CommunityAccessPage({
   const failed = rows.filter((row) => couldNotBeAdded(row) && !livePhones.has(row.phone));
   const people = [...live, ...failed].sort((a, b) => Number(b.kind === "self") - Number(a.kind === "self"));
   const hasSelf = live.some((row) => row.kind === "self" || row.phone === profile.phone);
+  const saved = live.find((row) => row.id === query.saved && row.relation);
   const origin = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://app.pearlmarina.org").replace(/\/$/, "");
 
   return (
@@ -87,6 +90,7 @@ export default async function CommunityAccessPage({
       <div className="mt-6 space-y-4">
         {query.removed === "soon" ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. They are coming off your list. If no other home has listed them, a volunteer will remove them from WhatsApp, usually within a week.</p> : null}
         {query.kept ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. They are staying in the community.</p> : null}
+        {saved?.relation ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. {saved.full_name?.split(/\s+/)[0]} is saved as {memberRelationLabels[saved.relation].toLowerCase()}.</p> : null}
         {query.removed === "now" ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. They are off your list.</p> : null}
         {query.error ? <p className="rounded-lg bg-red-50 p-3 text-sm leading-6 text-red-800" role="alert">Something went wrong and nothing was changed. Please try again.</p> : null}
 
@@ -113,6 +117,23 @@ export default async function CommunityAccessPage({
               const display = memberDisplay(person, isSelf);
               const name = person.full_name ?? "";
               const canRemove = person.status === "requested" || person.status === "active";
+              const firstName = name.split(/\s+/)[0];
+              const relationButtons = (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {memberRelations.map((option) => {
+                    const button = (
+                      <PendingButton variant="outline" pendingLabel="Saving…" className="min-h-12 w-full aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary" aria-label={`${name} is ${memberRelationLabels[option].toLowerCase()}`} aria-pressed={person.relation === option}>
+                        {memberRelationLabels[option]}
+                      </PendingButton>
+                    );
+                    const save = setMemberRelation.bind(null, person.id, option);
+                    // Calling someone an owner opens the owners-only groups to them, so it is worth a second look.
+                    return option === "owner" && person.relation !== "owner"
+                      ? <ConfirmForm key={option} action={save} message={`Save ${name} as an owner of your home? Owners can join the groups that are for owners only.`}>{button}</ConfirmForm>
+                      : <form key={option} action={save}>{button}</form>;
+                  })}
+                </div>
+              );
               const confirmMessage = person.status === "requested"
                 ? isSelf
                   ? "Remove your own number? You have not been added on WhatsApp yet, so it will simply come off your list."
@@ -127,12 +148,27 @@ export default async function CommunityAccessPage({
                       <p className="flex flex-wrap items-center gap-2 font-medium">
                         <span className="break-words">{name}</span>
                         {isSelf ? <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">You</span> : null}
+                        {!isSelf && person.relation ? <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">{memberRelationLabels[person.relation]}</span> : null}
                       </p>
                       <p className="mt-0.5 text-sm text-muted-foreground">{person.phone ? formatPhone(person.phone) : ""}</p>
                     </div>
                     <Badge className={cn("shrink-0", badgeTone[display.tone])}>{display.label}</Badge>
                   </div>
                   <p className="mt-2 text-sm leading-6 text-muted-foreground">{display.detail}</p>
+                  {canRemove && !isSelf ? (
+                    person.relation ? (
+                      <details className="mt-1">
+                        <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary underline">Change who {firstName} is</summary>
+                        {relationButtons}
+                      </details>
+                    ) : (
+                      <div className="mt-3 rounded-lg bg-amber-50 p-3 text-amber-900">
+                        <p className="text-sm font-medium leading-6">Who is {firstName}?</p>
+                        <p className="text-sm leading-6">Some groups are for owners only, so volunteers need to know. Let {firstName} know you told us.</p>
+                        {relationButtons}
+                      </div>
+                    )
+                  ) : null}
                   {canRemove ? (
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                       {person.status === "requested" && !isSelf && person.phone ? (

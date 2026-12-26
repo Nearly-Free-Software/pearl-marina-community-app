@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PendingButton } from "@/components/ui/pending-button";
-import { COMMUNITY_MEMBER_LIMIT, formatPhone, memberNoticeMessage, whatsappChatLink } from "@/lib/community-access";
+import { COMMUNITY_MEMBER_LIMIT, formatPhone, memberNoticeMessage, memberRelationHints, memberRelationLabels, memberRelations, whatsappChatLink } from "@/lib/community-access";
 import { addCommunityMember, type AddMemberState } from "./actions";
 
 type ContactsNavigator = Navigator & {
@@ -41,9 +41,10 @@ export function AddPeople({
   const [requestKey, setRequestKey] = useState(initialRequestKey);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [relation, setRelation] = useState("");
   const [consent, setConsent] = useState(false);
   const [canPickContact, setCanPickContact] = useState(false);
-  // React resets the form's fields after every submission; remounting the tick box keeps it in step with `consent`.
+  // React resets the form's fields after every submission; remounting the choices and the tick box keeps them in step with state.
   const [consentVersion, setConsentVersion] = useState(0);
 
   const [state, action] = useActionState(async (previous: AddMemberState, formData: FormData): Promise<AddMemberState> => {
@@ -52,6 +53,8 @@ export function AddPeople({
       result = await addCommunityMember(previous, formData);
     } catch (error) {
       unstable_rethrow(error);
+      // The form has been reset, so redraw the choices and the tick box from what is remembered.
+      setConsentVersion((version) => version + 1);
       return {
         error: "We could not reach Pearl Marina. Check your internet connection and try again.",
         field: formData.get("kind") === "self" ? "own_number" : undefined,
@@ -61,6 +64,7 @@ export function AddPeople({
     if (result.added) {
       setName("");
       setPhone("");
+      setRelation("");
       setConsent(false);
       setRequestKey(crypto.randomUUID());
     }
@@ -70,6 +74,7 @@ export function AddPeople({
   const messageRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
+  const relationRef = useRef<HTMLFieldSetElement>(null);
   const consentRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -83,6 +88,7 @@ export function AddPeople({
     if (state.added) messageRef.current?.focus();
     else if (state.field === "full_name") nameRef.current?.focus();
     else if (state.field === "phone") phoneRef.current?.focus();
+    else if (state.field === "relation") relationRef.current?.querySelector("input")?.focus();
     else if (state.field === "consent") consentRef.current?.focus();
   }, [state]);
 
@@ -92,7 +98,7 @@ export function AddPeople({
       if (!contact) return;
       if (contact.name?.[0]) setName(contact.name[0]);
       if (contact.tel?.[0]) setPhone(contact.tel[0]);
-      consentRef.current?.focus();
+      relationRef.current?.querySelector("input")?.focus();
     } catch {
       // The homeowner closed the picker; they can still type the details.
     }
@@ -204,6 +210,33 @@ export function AddPeople({
                   {fieldError("phone")}
                   <p id="member_phone_help" className="text-xs leading-5 text-muted-foreground">Type it the way you dial it. Outside Uganda? Start with + and the country code.</p>
                 </div>
+                <fieldset
+                  key={`relation-${consentVersion}`}
+                  ref={relationRef}
+                  className="space-y-2"
+                  aria-describedby={state.field === "relation" ? "add_member_error" : undefined}
+                >
+                  <legend className="text-sm font-medium">Who are they?</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {memberRelations.map((option) => (
+                      <label key={option} className="flex min-h-14 cursor-pointer flex-col justify-center rounded-lg border p-3 text-sm leading-5 has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:checked]:ring-1 has-[:checked]:ring-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+                        <span className="flex items-center gap-2 font-medium">
+                          <input
+                            type="radio"
+                            name="relation"
+                            value={option}
+                            checked={relation === option}
+                            onChange={() => setRelation(option)}
+                            className="size-4 shrink-0 accent-primary"
+                          />
+                          {memberRelationLabels[option]}
+                        </span>
+                        <span className="mt-0.5 text-xs text-muted-foreground">{memberRelationHints[option]}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {fieldError("relation")}
+                </fieldset>
                 <div>
                   <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm leading-6">
                     <input
@@ -220,7 +253,7 @@ export function AddPeople({
                     />
                     <span>
                       <span className="font-medium">They know I am adding them.</span>{" "}
-                      <span className="text-muted-foreground">We only use their name and number to add them on WhatsApp.</span>
+                      <span className="text-muted-foreground">We only use these details to add them on WhatsApp and to the right groups.</span>
                     </span>
                   </label>
                   {state.field === "consent" ? <div className="mt-2">{fieldError("consent")}</div> : null}
