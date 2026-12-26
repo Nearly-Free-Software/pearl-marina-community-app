@@ -13,10 +13,18 @@ costs nothing.
 - It **only reads**: the community's groups, their names and descriptions, and the
   join link of each group the account is an admin of. It never sends a message,
   never adds or removes anyone, and never changes a group or resets a link.
-- In the app it only changes a group's name and join link. What volunteers wrote
-  (what the group is for, who sees it, the order) is left alone. Groups it finds
-  for the first time are saved **hidden**, so a private group never appears to
-  homeowners until a volunteer decides it should. Nothing is ever deleted.
+- In the app it changes a group's name and join link. What volunteers wrote
+  (what the group is for, the order) is left alone. Groups it finds for the
+  first time are saved **hidden**, so a private group never appears to
+  homeowners until a volunteer decides it should.
+- WhatsApp decides which groups exist. A group listed in the app that the
+  account can no longer find in the community is **hidden** from homeowners.
+  That includes a group a volunteer added by hand that is not part of the
+  community. Nothing is ever deleted, and a group that comes back stays hidden
+  until a volunteer shows it again.
+- As a safeguard, if more than five groups (and over a quarter of the list)
+  would be hidden in one run, none are: the tool lists them and asks you to
+  check the account is still in the community.
 
 ## Before you start: which WhatsApp account
 

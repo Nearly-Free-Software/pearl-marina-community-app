@@ -190,7 +190,8 @@ async function readGroups(socket) {
 
   // Groups this account is in, plus any the community lists that it has not joined.
   const members = new Map(all.filter((group) => group.linkedParent === community.id).map((group) => [group.id, group]));
-  const linked = await socket.communityFetchLinkedGroups(community.id).catch(() => ({ linkedGroups: [] }));
+  // If this list cannot be read the run stops: groups it would have named would look closed and be hidden in the app.
+  const linked = await socket.communityFetchLinkedGroups(community.id).catch(() => fail("WhatsApp did not return the community's full list of groups. Nothing was sent to the app. Wait a while and run it again."));
   for (const group of linked.linkedGroups) {
     if (group.id && !members.has(group.id)) members.set(group.id, { id: group.id, subject: group.subject, notJoined: true });
   }
@@ -233,7 +234,11 @@ function printReport(report) {
   list(report.dryRun ? "Would be added (hidden until a volunteer checks them):" : "Added (hidden until a volunteer checks them):", report.added);
   list(report.dryRun ? "Join link would be updated:" : "Join link updated:", report.linkChanged);
   list(report.dryRun ? "Would be renamed:" : "Renamed:", report.renamed.map((item) => `${item.from}  ->  ${item.to}`));
-  list("In the app but not found in WhatsApp (remove them in the app if they have closed):", report.notInWhatsapp);
+  const hidden = report.hidden ?? [];
+  const notHidden = report.notHidden ?? [];
+  list(report.dryRun ? "No longer in WhatsApp, would be hidden from homeowners:" : "No longer in WhatsApp, now hidden from homeowners:", hidden);
+  list(`NOT hidden: ${notHidden.length} listed groups were not found in WhatsApp, which is too many at once to be groups closing. Check this account is still in the community. If they really have closed, hide them in the app:`, notHidden);
+  list("Not in WhatsApp and already hidden (remove them in the app if they have closed):", (report.notInWhatsapp ?? []).filter((name) => !hidden.includes(name) && !notHidden.includes(name)));
   list("Skipped:", report.skipped.map((item) => `${item.name}: ${item.reason}`));
   list("Could not be saved (try again):", report.failed ?? []);
   console.log(`\n${report.unchanged} already up to date.`);

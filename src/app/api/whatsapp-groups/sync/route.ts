@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   const { data: existing, error: loadError } = await admin
     .from("whatsapp_groups")
-    .select("id,name,invite_link,whatsapp_jid")
+    .select("id,name,invite_link,whatsapp_jid,visibility")
     .order("id", { ascending: true })
     .limit(1000);
   if (loadError) return Response.json({ ok: false, error: "The list could not be read." }, { status: 503 });
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
 
   const syncedAt = new Date().toISOString();
   for (const update of plan.updates) {
-    const { data: saved, error } = await admin.from("whatsapp_groups").update({ ...update.patch, synced_at: syncedAt }).eq("id", update.id).select("id");
+    const { data: saved, error } = await admin.from("whatsapp_groups").update(update.seen ? { ...update.patch, synced_at: syncedAt } : update.patch).eq("id", update.id).select("id");
     // No row back means a volunteer removed the group a moment ago; say so rather than report success.
     if (error || !saved?.length) report.failed.push(update.name);
   }
