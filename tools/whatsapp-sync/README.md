@@ -18,13 +18,15 @@ costs nothing.
   first time are saved **hidden**, so a private group never appears to
   homeowners until a volunteer decides it should.
 - WhatsApp decides which groups exist. A group listed in the app that the
-  account can no longer find in the community is **hidden** from homeowners.
-  That includes a group a volunteer added by hand that is not part of the
-  community. Nothing is ever deleted, and a group that comes back stays hidden
-  until a volunteer shows it again.
-- As a safeguard, if more than five groups (and over a quarter of the list)
-  would be hidden in one run, none are: the tool lists them and asks you to
-  check the account is still in the community.
+  account found in the community on an earlier run and can no longer find is
+  **hidden** from homeowners. Nothing is ever deleted, and a group that comes
+  back stays hidden until a volunteer shows it again.
+- A group a volunteer added by hand that the tool cannot match to a WhatsApp
+  group is not hidden, because it may only be spelt differently. The tool
+  lists it for you to check.
+- As a safeguard, if more than five groups (and over a quarter of the groups
+  homeowners can see) would be hidden in one run, none are: the tool lists
+  them and asks you to check the account is still in the community.
 
 ## Before you start: which WhatsApp account
 
