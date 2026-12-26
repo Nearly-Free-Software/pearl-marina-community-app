@@ -92,7 +92,7 @@ openai_api_key = "env(OPENAI_API_KEY)"
 
 # Email testing server. Emails sent with the local dev setup are not actually sent - rather, they
 # are monitored, and you can view the emails that would have been sent from the web interface.
-[inbucket]
+[local_smtp]
 enabled = true
 # Port to use for the email testing server web interface.
 port = 54324
@@ -213,6 +213,8 @@ otp_length = 8
 otp_expiry = 3600
 
 # Use a production-ready SMTP server
+# Production SMTP is declared under [remotes.production.auth.email.smtp] at the end of this file,
+# so local development keeps using the built-in mail catcher ([local_smtp]).
 # [auth.email.smtp]
 # enabled = true
 # host = "smtp.sendgrid.net"
@@ -386,3 +388,32 @@ s3_region = "env(S3_REGION)"
 s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
+
+# Hosted production project (app.pearlmarina.org). Settings here apply only when targeting
+# this project_id, e.g. `supabase config push --remote=oblmewntpjrblcijolwl`.
+[remotes.production]
+project_id = "oblmewntpjrblcijolwl"
+
+# Supabase Auth sends sign-in and approval emails through the Enhance mail server.
+# The password is in Vaultwarden (NFS collection, "noreply@pearlmarina.org (Pearl Marina app SMTP)");
+# export it as SUPABASE_AUTH_SMTP_PASS before pushing. Use mail.pearlmarina.org, not smtp.pearlmarina.org:
+# the certificate on the mail server only matches mail.pearlmarina.org.
+[remotes.production.auth.email.smtp]
+enabled = true
+host = "mail.pearlmarina.org"
+port = 465
+user = "noreply@pearlmarina.org"
+pass = "env(SUPABASE_AUTH_SMTP_PASS)"
+admin_email = "noreply@pearlmarina.org"
+sender_name = "Pearl Marina Community Portal"
+
+# Production values that differ from local development (recorded 2026-12-12 so a push is a no-op).
+[remotes.production.auth.rate_limit]
+email_sent = 30
+
+[remotes.production.auth.sms]
+enable_confirmations = true
+
+[remotes.production.db.pooler]
+default_pool_size = 15
+max_client_conn = 200
