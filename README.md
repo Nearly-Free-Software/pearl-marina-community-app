@@ -207,7 +207,7 @@ For guest access, verify pass creation, native sharing or copy fallback, reopeni
 - **Magic link returns to the wrong host:** correct Supabase Site URL, redirect allow-list, and the email template.
 - **User can authenticate but cannot reach the dashboard:** confirm a profile was created and `access_status` is `active`.
 - **Profile update affects zero rows:** RLS requires the user to have an active readable profile; role and status are intentionally not browser-updatable.
-- **Email never arrives:** Supabase's development mail service is rate-limited. Check Auth logs and configure custom SMTP for real users.
+- **Email never arrives:** locally, open the local mail catcher (`[local_smtp]`, http://127.0.0.1:54324) instead. In production, Supabase Auth sends through `mail.pearlmarina.org:465` as `noreply@pearlmarina.org` (declared under `[remotes.production.auth.email.smtp]` in `supabase/config.toml`; password in Vaultwarden). Check the Auth logs, then confirm the mailbox exists in the Enhance panel. To re-apply the settings, export `SUPABASE_AUTH_SMTP_PASS` and run `supabase config diff --remote=oblmewntpjrblcijolwl` before `supabase config push --remote=oblmewntpjrblcijolwl`.
 - **Homeowner application fails immediately:** confirm `SUPABASE_SECRET_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are configured server-side and neither is prefixed with `NEXT_PUBLIC_`.
 - **Approved homeowner email fails:** check Supabase Auth/SMTP logs, then use **Retry email** in the manager review history.
 - **ID upload is unavailable:** confirm the feature flag and all three ID-workflow secrets are configured. Leave the flag off if the Google key or privacy approval is missing.
