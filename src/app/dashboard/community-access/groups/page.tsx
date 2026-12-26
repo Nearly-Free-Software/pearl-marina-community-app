@@ -75,7 +75,7 @@ export default async function WhatsappGroupEditorPage({
         </p>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {lastSync
-            ? `Names and join links were last read from WhatsApp on ${formatKampalaDateTime(lastSync)}. Groups found there for the first time arrive hidden, so check them and choose what homeowners see.`
+            ? `Names and join links were last read from WhatsApp on ${formatKampalaDateTime(lastSync)}. Groups found there for the first time arrive hidden, so check them and choose what homeowners see. A group that WhatsApp no longer has is hidden too.`
             : "Names and join links can be read from WhatsApp with the sync tool (see the project README). Until then, paste links in by hand."}
         </p>
         <p className="mt-2 text-sm"><Link href="/community-access/groups" className="inline-flex min-h-11 items-center font-medium text-primary underline">See the list as a homeowner <LinkStatus label="Opening the group list" /></Link></p>

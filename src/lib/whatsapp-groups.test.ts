@@ -200,7 +200,7 @@ describe("planWhatsappGroupSync", () => {
   const jidA = "120363040000000001@g.us";
   const jidB = "120363040000000002@g.us";
   const linkB = "https://chat.whatsapp.com/BBBBBBBBBBBBBBBBBBBBBB";
-  const row = (overrides: { id: string; name: string; invite_link?: string | null; whatsapp_jid?: string | null }) => ({ invite_link: null, whatsapp_jid: null, ...overrides });
+  const row = (overrides: { id: string; name: string; invite_link?: string | null; whatsapp_jid?: string | null; visibility?: "open" | "by_invitation" | "hidden" }) => ({ invite_link: null, whatsapp_jid: null, visibility: "open" as const, ...overrides });
 
   it("adopts a group listed by hand through its link, then its name, and fills in what changed", () => {
     const plan = planWhatsappGroupSync(
@@ -211,13 +211,91 @@ describe("planWhatsappGroupSync", () => {
       ],
     );
     expect(plan.updates).toEqual([
-      { id: "1", name: "Bella Vista Apartments", patch: { whatsapp_jid: jidA, name: "Bella Vista Apartments" } },
-      { id: "2", name: "Kingswood Park", patch: { whatsapp_jid: jidB, invite_link: linkB, name: "Kingswood Park" } },
+      { id: "1", name: "Bella Vista Apartments", seen: true, patch: { whatsapp_jid: jidA, name: "Bella Vista Apartments" } },
+      { id: "2", name: "Kingswood Park", seen: true, patch: { whatsapp_jid: jidB, invite_link: linkB, name: "Kingswood Park" } },
     ]);
     expect(plan.inserts).toEqual([]);
     expect(plan.report.renamed).toEqual([{ from: "Bellavista Apartments", to: "Bella Vista Apartments" }, { from: "kingswood  park", to: "Kingswood Park" }]);
     expect(plan.report.linkChanged).toEqual(["Kingswood Park"]);
     expect(plan.report.notInWhatsapp).toEqual(["Old group"]);
+    expect(plan.report.keptVisible).toEqual(["Old group"]);
+    expect(plan.report.hidden).toEqual([]);
+    expect(plan.report.unchanged).toBe(0);
+  });
+
+  it("hides a group it has seen in WhatsApp before and no longer finds, once, and only when asked", () => {
+    const jidC = "120363040000000003@g.us";
+    const existing = [
+      row({ id: "1", name: "Block A", whatsapp_jid: jidA }),
+      row({ id: "2", name: "Closed group", invite_link: linkB, whatsapp_jid: jidB, visibility: "by_invitation" }),
+      row({ id: "3", name: "Listed by hand" }),
+      row({ id: "4", name: "Hidden already", whatsapp_jid: jidC, visibility: "hidden" }),
+    ];
+    const seenNow = [{ jid: jidA, name: "Block A", description: null, inviteLink: null }];
+    const plan = planWhatsappGroupSync(existing, seenNow, { hideMissing: true });
+    expect(plan.updates).toEqual([
+      { id: "1", name: "Block A", seen: true, patch: {} },
+      { id: "2", name: "Closed group", seen: false, patch: { visibility: "hidden" } },
+    ]);
+    expect(plan.report.hidden).toEqual(["Closed group"]);
+    expect(plan.report.keptVisible).toEqual(["Listed by hand"]);
+    expect(plan.report.alreadyHidden).toEqual(["Hidden already"]);
+    expect(plan.report.notHidden).toEqual([]);
+    expect(plan.report.notInWhatsapp).toEqual(["Closed group", "Hidden already", "Listed by hand"]);
+    expect(plan.report.unchanged).toBe(1);
+
+    const again = planWhatsappGroupSync(existing.map((group) => (group.id === "2" ? { ...group, visibility: "hidden" as const } : group)), seenNow, { hideMissing: true });
+    expect(again.updates).toEqual([{ id: "1", name: "Block A", seen: true, patch: {} }]);
+    expect(again.report.hidden).toEqual([]);
+    expect(again.report.alreadyHidden).toEqual(["Closed group", "Hidden already"]);
+
+    // An older copy of the tool does not ask, and nothing is hidden for it.
+    const unasked = planWhatsappGroupSync(existing, seenNow);
+    expect(unasked.updates).toEqual([{ id: "1", name: "Block A", seen: true, patch: {} }]);
+    expect(unasked.report.hidden).toEqual([]);
+    expect(unasked.report.notHidden).toEqual(["Closed group"]);
+  });
+
+  it("leaves a hand-listed group alone when the WhatsApp group is only spelt differently", () => {
+    const plan = planWhatsappGroupSync(
+      [row({ id: "1", name: "Bellavista Apartments", invite_link: link })],
+      [{ jid: jidA, name: "Bella Vista Apartments", description: null, inviteLink: null }],
+      { hideMissing: true },
+    );
+    expect(plan.updates).toEqual([]);
+    expect(plan.report.keptVisible).toEqual(["Bellavista Apartments"]);
+    expect(plan.report.added).toEqual(["Bella Vista Apartments"]);
+  });
+
+  it("does not hide a group whose name two WhatsApp groups now share", () => {
+    const plan = planWhatsappGroupSync(
+      [row({ id: "1", name: "Block C", whatsapp_jid: jidA })],
+      [{ jid: jidB, name: "Block C", description: null, inviteLink: null }, { jid: "120363040000000003@g.us", name: "block c", description: null, inviteLink: null }],
+      { hideMissing: true },
+    );
+    expect(plan.updates).toEqual([]);
+    expect(plan.report.keptVisible).toEqual(["Block C"]);
+    expect(plan.report.hidden).toEqual([]);
+  });
+
+  it("hides nothing when too large a share of the visible list goes missing at once", () => {
+    const jid = (index: number) => `1203630400000001${String(index).padStart(2, "0")}@g.us`;
+    const visible = Array.from({ length: 20 }, (_, index) => row({ id: String(index).padStart(2, "0"), name: `Group ${String(index).padStart(2, "0")}`, whatsapp_jid: jid(index) }));
+    // Hidden rows pile up over time and must not make the check more lenient.
+    const hiddenRows = Array.from({ length: 40 }, (_, index) => row({ id: `h${index}`, name: `Hidden ${index}`, whatsapp_jid: jid(index + 50).replace("12036304", "12036305"), visibility: "hidden" }));
+    const existing = [...visible, ...hiddenRows];
+    const seen = (count: number) => [...visible.slice(0, count), ...hiddenRows].map((group) => ({ jid: group.whatsapp_jid as string, name: group.name, description: null, inviteLink: null }));
+
+    const broken = planWhatsappGroupSync(existing, seen(14), { hideMissing: true });
+    expect(broken.report.hidden).toEqual([]);
+    expect(broken.report.notHidden).toHaveLength(6);
+    expect(broken.updates.every((update) => update.patch.visibility === undefined)).toBe(true);
+
+    // Five at once is always allowed; six is allowed only when it is a quarter of the visible list or less.
+    expect(planWhatsappGroupSync(existing, seen(15), { hideMissing: true }).report.hidden).toHaveLength(5);
+    const longer = [...visible, ...Array.from({ length: 4 }, (_, index) => row({ id: `x${index}`, name: `Extra ${index}`, whatsapp_jid: jid(index + 30) }))];
+    const most = longer.slice(0, 18).map((group) => ({ jid: group.whatsapp_jid as string, name: group.name, description: null, inviteLink: null }));
+    expect(planWhatsappGroupSync(longer, most, { hideMissing: true }).report.hidden).toHaveLength(6);
   });
 
   it("recognises a renamed group by its WhatsApp id and keeps the link when none could be read", () => {
@@ -225,7 +303,7 @@ describe("planWhatsappGroupSync", () => {
       [row({ id: "1", name: "Block C", invite_link: link, whatsapp_jid: jidA })],
       [{ jid: jidA, name: "Block C residents", description: null, inviteLink: null }],
     );
-    expect(plan.updates).toEqual([{ id: "1", name: "Block C residents", patch: { name: "Block C residents" } }]);
+    expect(plan.updates).toEqual([{ id: "1", name: "Block C residents", seen: true, patch: { name: "Block C residents" } }]);
     expect(plan.report.noLink).toEqual(["Block C residents"]);
     expect(plan.report.notInWhatsapp).toEqual([]);
   });
@@ -247,7 +325,7 @@ describe("planWhatsappGroupSync", () => {
       [row({ id: "1", name: "Block C", invite_link: link, whatsapp_jid: jidA })],
       [{ jid: jidA, name: "Block C", description: "ignored", inviteLink: link }],
     );
-    expect(plan.updates).toEqual([{ id: "1", name: "Block C", patch: {} }]);
+    expect(plan.updates).toEqual([{ id: "1", name: "Block C", seen: true, patch: {} }]);
     expect(plan.report.unchanged).toBe(1);
   });
 
@@ -284,7 +362,7 @@ describe("planWhatsappGroupSync", () => {
       [row({ id: "1", name: "Aardvarks", invite_link: link }), row({ id: "2", name: "Block C", invite_link: link })],
       [{ jid: jidA, name: "Block C", description: null, inviteLink: link }],
     );
-    expect(plan.updates).toEqual([{ id: "2", name: "Block C", patch: { whatsapp_jid: jidA } }]);
+    expect(plan.updates).toEqual([{ id: "2", name: "Block C", seen: true, patch: { whatsapp_jid: jidA } }]);
   });
 
   it("does not guess when two new WhatsApp groups share a name", () => {
@@ -301,7 +379,7 @@ describe("planWhatsappGroupSync", () => {
       [row({ id: "1", name: "Block C", invite_link: link, whatsapp_jid: jidA })],
       [{ jid: jidB, name: "Block C", description: null, inviteLink: linkB }],
     );
-    expect(plan.updates).toEqual([{ id: "1", name: "Block C", patch: { whatsapp_jid: jidB, invite_link: linkB } }]);
+    expect(plan.updates).toEqual([{ id: "1", name: "Block C", seen: true, patch: { whatsapp_jid: jidB, invite_link: linkB } }]);
     expect(plan.inserts).toEqual([]);
     expect(plan.report.notInWhatsapp).toEqual([]);
   });
@@ -329,7 +407,7 @@ describe("planWhatsappGroupSync", () => {
       [row({ id: "1", name: "Block C", invite_link: link, whatsapp_jid: jidA })],
       [{ jid: jidA, name: "Block C", description: null, inviteLink: link }, { jid: jidB, name: "Block C", description: null, inviteLink: link }],
     );
-    expect(plan.updates).toEqual([{ id: "1", name: "Block C", patch: {} }]);
+    expect(plan.updates).toEqual([{ id: "1", name: "Block C", seen: true, patch: {} }]);
     expect(plan.report.skipped).toEqual([{ name: "Block C", reason: "Another listed group already has this name." }]);
   });
 });

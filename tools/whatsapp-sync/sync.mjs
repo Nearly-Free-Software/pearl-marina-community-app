@@ -190,7 +190,13 @@ async function readGroups(socket) {
 
   // Groups this account is in, plus any the community lists that it has not joined.
   const members = new Map(all.filter((group) => group.linkedParent === community.id).map((group) => [group.id, group]));
-  const linked = await socket.communityFetchLinkedGroups(community.id).catch(() => ({ linkedGroups: [] }));
+  // If this list cannot be read the run stops: groups it would have named would look closed and be hidden in the app.
+  const linked = await socket.communityFetchLinkedGroups(community.id).catch(() => fail("WhatsApp did not return the community's full list of groups. Nothing was sent to the app. Wait a while and run it again."));
+  // An empty list, or one without a group this account is in, is not the full list.
+  const listed = new Set(Array.isArray(linked.linkedGroups) ? linked.linkedGroups.map((group) => group.id) : []);
+  if (listed.size === 0 || [...members.keys()].some((id) => !listed.has(id))) {
+    fail("WhatsApp returned an incomplete list of the community's groups. Nothing was sent to the app. Wait a while and run it again.");
+  }
   for (const group of linked.linkedGroups) {
     if (group.id && !members.has(group.id)) members.set(group.id, { id: group.id, subject: group.subject, notJoined: true });
   }
@@ -233,7 +239,15 @@ function printReport(report) {
   list(report.dryRun ? "Would be added (hidden until a volunteer checks them):" : "Added (hidden until a volunteer checks them):", report.added);
   list(report.dryRun ? "Join link would be updated:" : "Join link updated:", report.linkChanged);
   list(report.dryRun ? "Would be renamed:" : "Renamed:", report.renamed.map((item) => `${item.from}  ->  ${item.to}`));
-  list("In the app but not found in WhatsApp (remove them in the app if they have closed):", report.notInWhatsapp);
+  if (report.hidden === undefined) {
+    // An app from before it hid missing groups: it has changed nothing about these.
+    list("In the app but not found in WhatsApp. This version of the app does not hide them: hide or remove them in the app, or redeploy the app.", report.notInWhatsapp ?? []);
+  } else {
+    list(report.dryRun ? "No longer in WhatsApp, would be hidden from homeowners:" : "No longer in WhatsApp, now hidden from homeowners:", report.hidden);
+    list(`NOT hidden: ${report.notHidden.length} listed groups were not found in WhatsApp, which is too many at once to be groups closing. Check this account is still in the community. If they really have closed, hide them in the app:`, report.notHidden);
+    list("Still shown to homeowners but not matched to a WhatsApp group (listed by hand, or the name is used twice in WhatsApp). Check them in the app:", report.keptVisible ?? []);
+    list("No longer in WhatsApp and already hidden (remove them in the app if they have closed):", report.alreadyHidden ?? []);
+  }
   list("Skipped:", report.skipped.map((item) => `${item.name}: ${item.reason}`));
   list("Could not be saved (try again):", report.failed ?? []);
   console.log(`\n${report.unchanged} already up to date.`);
@@ -243,7 +257,7 @@ async function send(groups, dryRun) {
   const response = await fetch(`${appUrl}/api/whatsapp-groups/sync`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${settings.WHATSAPP_SYNC_SECRET}` },
-    body: JSON.stringify({ dryRun, groups: groups.map(({ jid, name, description, inviteLink }) => ({ jid, name, description, inviteLink })) }),
+    body: JSON.stringify({ dryRun, hideMissing: true, groups: groups.map(({ jid, name, description, inviteLink }) => ({ jid, name, description, inviteLink })) }),
   });
   if (response.status === 401) fail("The app refused the request. Check that WHATSAPP_SYNC_SECRET here matches the one in Vercel (32 characters or more), that COMMUNITY_ACCESS_ENABLED is true there, and that the app was redeployed after the secret was set.");
   const report = await response.json().catch(() => null);

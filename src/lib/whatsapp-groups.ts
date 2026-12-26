@@ -178,10 +178,19 @@ export function parseSyncedWhatsappGroups(input: unknown):
   return { groups };
 }
 
-type SyncExisting = Pick<WhatsappGroup, "id" | "name" | "invite_link" | "whatsapp_jid">;
+type SyncExisting = Pick<WhatsappGroup, "id" | "name" | "invite_link" | "whatsapp_jid" | "visibility">;
+
+/**
+ * WhatsApp is the source of truth for which groups exist, so a listed group that
+ * WhatsApp no longer has is hidden from homeowners. If more than this many would
+ * be hidden in one run, and they are over a quarter of what homeowners can see,
+ * nothing is hidden: that looks like a broken read, not groups closing.
+ */
+export const WHATSAPP_SYNC_MAX_HIDDEN_AT_ONCE = 5;
 
 export type WhatsappGroupSyncPlan = {
-  updates: { id: string; name: string; patch: Partial<Pick<WhatsappGroup, "name" | "invite_link" | "whatsapp_jid">> }[];
+  /** `seen` is false for a group that was not found in WhatsApp, which must not be stamped as seen. */
+  updates: { id: string; name: string; seen: boolean; patch: Partial<Pick<WhatsappGroup, "name" | "invite_link" | "whatsapp_jid" | "visibility">> }[];
   inserts: Pick<WhatsappGroup, "name" | "purpose" | "invite_link" | "whatsapp_jid" | "visibility" | "sort_order">[];
   report: {
     /** New in WhatsApp; saved hidden until a volunteer checks them. */
@@ -191,16 +200,28 @@ export type WhatsappGroupSyncPlan = {
     unchanged: number;
     /** In WhatsApp, but the account could not read a join link (it is not an admin there). */
     noLink: string[];
-    /** Listed in the app but not found in WhatsApp. Nothing is deleted automatically. */
+    /** Every listed group that was not matched to a WhatsApp group. Nothing is deleted automatically. The four lists below divide it up. */
     notInWhatsapp: string[];
+    /** Seen in WhatsApp before, gone now, and hidden from homeowners by this run. */
+    hidden: string[];
+    /** Would have been hidden, but too many went missing at once, or the caller did not ask for hiding. */
+    notHidden: string[];
+    /** Gone from WhatsApp and hidden before this run. */
+    alreadyHidden: string[];
+    /** Still visible and left that way: never seen in WhatsApp (listed by hand), or a WhatsApp group with the same name could not be matched. */
+    keptVisible: string[];
     skipped: { name: string; reason: string }[];
   };
 };
 
 /**
  * Works out how to bring the app's list in line with WhatsApp without losing
- * what volunteers wrote. The sync only ever changes a group's name, link and
- * WhatsApp id.
+ * what volunteers wrote. The sync changes a group's name, link and WhatsApp
+ * id, and with `hideMissing` it hides a group WhatsApp no longer has.
+ *
+ * Only a row that has a WhatsApp id is hidden: it was seen there before, so
+ * not finding it now means it has gone. A row listed by hand may simply be
+ * spelt differently from the WhatsApp group, so it is reported and left alone.
  *
  * Every group is matched to a row before anything is decided, in three passes
  * over the whole list, so a weaker match can never take a row that a stronger
@@ -208,11 +229,11 @@ export type WhatsappGroupSyncPlan = {
  * link; then by name. A row whose WhatsApp group has gone can be taken over by
  * a new group of the same name (a group that was recreated).
  */
-export function planWhatsappGroupSync(existing: SyncExisting[], incoming: SyncedWhatsappGroup[]): WhatsappGroupSyncPlan {
+export function planWhatsappGroupSync(existing: SyncExisting[], incoming: SyncedWhatsappGroup[], options: { hideMissing?: boolean } = {}): WhatsappGroupSyncPlan {
   const plan: WhatsappGroupSyncPlan = {
     updates: [],
     inserts: [],
-    report: { added: [], linkChanged: [], renamed: [], unchanged: 0, noLink: [], notInWhatsapp: [], skipped: [] },
+    report: { added: [], linkChanged: [], renamed: [], unchanged: 0, noLink: [], notInWhatsapp: [], hidden: [], notHidden: [], alreadyHidden: [], keptVisible: [], skipped: [] },
   };
   // A fixed order, so the same input always gives the same plan.
   const rows = [...existing].sort((a, b) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id));
@@ -261,7 +282,7 @@ export function planWhatsappGroupSync(existing: SyncExisting[], incoming: Synced
     if (!group.inviteLink) plan.report.noLink.push(group.name);
     const row = matchOf.get(group.jid);
     if (!row) continue;
-    const update: WhatsappGroupSyncPlan["updates"][number] = { id: row.id, name: row.name, patch: {} };
+    const update: WhatsappGroupSyncPlan["updates"][number] = { id: row.id, name: row.name, seen: true, patch: {} };
     if (row.whatsapp_jid !== group.jid) update.patch.whatsapp_jid = group.jid;
     if (group.inviteLink && group.inviteLink !== row.invite_link) {
       update.patch.invite_link = group.inviteLink;
@@ -303,7 +324,9 @@ export function planWhatsappGroupSync(existing: SyncExisting[], incoming: Synced
       name: rename.group.name,
       reason: holder && stuck.has(holder)
         ? `Not renamed from “${rename.row.name}”: two groups have swapped names. Rename one of them by hand in the app, then sync again.`
-        : `Not renamed from “${rename.row.name}”: another listed group already has this name.`,
+        : holder && !claimed.has(holder)
+          ? `Not renamed from “${rename.row.name}”: the name belongs to a listed group that was not found in WhatsApp. Rename or remove that one in the app, then sync again.`
+          : `Not renamed from “${rename.row.name}”: another listed group already has this name.`,
     });
   }
 
@@ -329,6 +352,24 @@ export function planWhatsappGroupSync(existing: SyncExisting[], incoming: Synced
   const ordered = [...renameOrder, ...[...patches.keys()].filter((id) => !renameOrder.includes(id))];
   plan.updates = ordered.flatMap((id) => { const update = patches.get(id); return update ? [update] : []; });
   plan.report.unchanged = plan.updates.filter((update) => update.patch.name === undefined && update.patch.invite_link === undefined).length;
-  plan.report.notInWhatsapp = rows.filter((row) => !claimed.has(row.id)).map((row) => row.name);
+
+  const missing = rows.filter((row) => !claimed.has(row.id));
+  plan.report.notInWhatsapp = missing.map((row) => row.name);
+  // A row whose name a WhatsApp group still carries was only not matched (a duplicate or
+  // swapped name, reported above as skipped), so the group has not gone anywhere.
+  const unmatchedNames = new Set(incoming.filter((group) => !matchOf.has(group.jid)).map((group) => sameName(group.name)));
+  const toHide: SyncExisting[] = [];
+  for (const row of missing) {
+    if (row.visibility === "hidden") plan.report.alreadyHidden.push(row.name);
+    else if (!row.whatsapp_jid || unmatchedNames.has(sameName(row.name))) plan.report.keptVisible.push(row.name);
+    else toHide.push(row);
+  }
+  const visible = rows.filter((row) => row.visibility !== "hidden").length;
+  if (!options.hideMissing || (toHide.length > WHATSAPP_SYNC_MAX_HIDDEN_AT_ONCE && toHide.length * 4 > visible)) {
+    plan.report.notHidden = toHide.map((row) => row.name);
+  } else {
+    for (const row of toHide) plan.updates.push({ id: row.id, name: row.name, seen: false, patch: { visibility: "hidden" } });
+    plan.report.hidden = toHide.map((row) => row.name);
+  }
   return plan;
 }
