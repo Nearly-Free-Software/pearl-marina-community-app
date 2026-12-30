@@ -7,7 +7,7 @@ import { getAuthenticatedProfile } from "@/lib/auth";
 import { canManageCommunity, canSponsorMembers, communityAccessEnabled, liveMemberStatuses } from "@/lib/community-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { arrangeWhatsappGroups, whatsappGroupsForHomeowners } from "@/lib/whatsapp-groups";
-import { GroupList } from "./group-list";
+import { GroupList, type DirectoryGroup } from "./group-list";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "WhatsApp groups · Pearl Marina" };
@@ -31,7 +31,8 @@ export default async function WhatsappGroupsPage() {
   const [{ data, error }, { count: ownListings }] = await Promise.all([
     admin
       .from("whatsapp_groups")
-      .select("id,name,purpose,audience,section,sub_community,invite_link,sort_order,visibility,owners_only")
+      // The join link is never loaded here: invitations are sent by the community's WhatsApp account.
+      .select("id,name,purpose,audience,section,sub_community,sort_order,visibility,needs_approval")
       .neq("visibility", "hidden")
       .order("sort_order", { ascending: true })
       .limit(500),
@@ -42,7 +43,20 @@ export default async function WhatsappGroupsPage() {
       .in("status", liveMemberStatuses),
   ]);
 
-  const sections = arrangeWhatsappGroups(whatsappGroupsForHomeowners(data ?? []), profile.sub_community);
+  const listed = whatsappGroupsForHomeowners((data ?? []).map((group) => ({ ...group, invite_link: null })));
+  // Only what a card shows is handed to the browser.
+  const sections = arrangeWhatsappGroups(listed, profile.sub_community).map((section) => ({
+    key: section.key,
+    title: section.title,
+    groups: section.groups.map((group): DirectoryGroup => ({
+      id: group.id,
+      name: group.name,
+      purpose: group.purpose,
+      audience: group.audience,
+      visibility: group.visibility,
+      needs_approval: group.needs_approval,
+    })),
+  }));
   const canList = canSponsorMembers(profile.role);
 
   return (
@@ -52,19 +66,18 @@ export default async function WhatsappGroupsPage() {
       </Link>
       <h1 className="text-3xl font-semibold tracking-tight">WhatsApp groups</h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        Pick the groups that matter to you and tap “Ask to join”. A volunteer approves each request. “Share” opens WhatsApp so you can pass a group on to someone from your home.
+        These are the WhatsApp groups in Pearl Marina. To put someone in a group, open them on your list and choose their groups. Do the same for yourself. The community’s WhatsApp account then sends the invitation.
       </p>
 
       {canList ? (
         ownListings === 0 ? (
           <p className="mt-5 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-900">
-            Volunteers only approve numbers that a homeowner has listed.{" "}
-            <Link href="/community-access" className="font-medium underline">List your number first</Link>, and anyone from your home who will join.
+            Groups are chosen for the people on your list.{" "}
+            <Link href="/community-access" className="font-medium underline">List your number first</Link>, and anyone from your home who should join. Then choose their groups.
           </p>
         ) : (
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Volunteers approve the numbers on your list.{" "}
-            <Link href="/community-access" className="inline-flex min-h-11 items-center font-medium text-primary underline">Check your list <LinkStatus label="Opening your WhatsApp list" /></Link>
+          <p className="mt-1 text-sm">
+            <Link href="/community-access" className="inline-flex min-h-11 items-center gap-2 font-medium text-primary underline">Open your list to choose groups <LinkStatus label="Opening your WhatsApp list" /></Link>
           </p>
         )
       ) : null}
@@ -95,12 +108,12 @@ export default async function WhatsappGroupsPage() {
           ))}
         </ul>
         <p className="mt-4 text-sm leading-6 text-muted-foreground">
-          Everyone is a moderator. If something worries you, speak to the person directly and respectfully first. If that does not settle it, raise it with the community manager or your HOA committee.
+          Looking after these groups is everyone’s job. If something worries you, speak to the person directly and respectfully first. If that does not settle it, raise it with the community manager or your HOA committee.
         </p>
       </details>
 
       <p className="mt-6 text-sm leading-6 text-muted-foreground">
-        The people who approve requests are volunteers, so it can take a few days. Joining any group also adds you to Pearl Marina Community, the announcements group.
+        Invitations usually arrive within a week. A few groups need a moderator to agree first. Everyone on a homeowner’s list is also added to Pearl Marina Community, the announcements group.
       </p>
     </main>
   );

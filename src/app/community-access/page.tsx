@@ -21,7 +21,10 @@ import {
   memberRelations,
   whatsappChatLink,
 } from "@/lib/community-access";
+import { groupAttentionLines, groupRequestSummary, groupsSavedMessage } from "@/lib/group-requests";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import type { CommunityGroupRequestStatus } from "@/types/database";
 import { cn } from "@/lib/utils";
 import { keepCommunityMember, removeCommunityMember, setMemberRelation } from "./actions";
 import { AddPeople } from "./add-people";
@@ -39,7 +42,7 @@ const badgeTone = {
 export default async function CommunityAccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ removed?: string; kept?: string; saved?: string; error?: string }>;
+  searchParams: Promise<{ removed?: string; kept?: string; saved?: string; groups?: string; error?: string }>;
 }) {
   const profile = await getAuthenticatedProfile();
   if (!communityAccessEnabled() || !canSponsorMembers(profile.role)) redirect("/dashboard");
@@ -75,6 +78,44 @@ export default async function CommunityAccessPage({
   const people = [...live, ...failed].sort((a, b) => Number(b.kind === "self") - Number(a.kind === "self"));
   const hasSelf = live.some((row) => row.kind === "self" || row.phone === profile.phone);
   const saved = live.find((row) => row.id === query.saved && row.relation);
+  const groupsSaved = live.find((row) => row.id === query.groups);
+
+  // The groups chosen for everyone on this list, in one read. The table is closed to browser
+  // clients; the guards above have checked who is asking, and the ids come from their own list.
+  const statusesOf = new Map<string, CommunityGroupRequestStatus[]>();
+  // The groups a homeowner should look at again, by name: waiting for a moderator, or refused.
+  const attentionOf = new Map<string, { name: string; status: CommunityGroupRequestStatus }[]>();
+  let groupsLoaded = live.length === 0;
+  if (live.length) {
+    const admin = createAdminClient();
+    const { data: requests, error: requestsError } = await admin
+      .from("community_group_requests")
+      .select("member_id,group_id,status")
+      .in("member_id", live.map((row) => row.id))
+      .neq("status", "left")
+      .limit(5000);
+    if (requestsError) console.error("[community-access:list] Could not load groups", { code: requestsError.code });
+    else {
+      groupsLoaded = true;
+      for (const request of requests ?? []) statusesOf.set(request.member_id, [...(statusesOf.get(request.member_id) ?? []), request.status]);
+
+      const toName = (requests ?? []).filter((request) => request.status === "waiting" || request.status === "declined");
+      if (toName.length) {
+        // Names only, never the join link. A hidden group and the announcements group are never named.
+        const { data: named, error: namesError } = await admin
+          .from("whatsapp_groups")
+          .select("id,name,visibility,is_announcements")
+          .in("id", [...new Set(toName.map((request) => request.group_id))])
+          .limit(1000);
+        if (namesError) console.error("[community-access:list] Could not load group names", { code: namesError.code });
+        const nameOf = new Map((named ?? []).filter((group) => group.visibility !== "hidden" && !group.is_announcements).map((group) => [group.id, group.name]));
+        for (const request of toName) {
+          const name = nameOf.get(request.group_id);
+          if (name) attentionOf.set(request.member_id, [...(attentionOf.get(request.member_id) ?? []), { name, status: request.status }]);
+        }
+      }
+    }
+  }
   const origin = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://app.pearlmarina.org").replace(/\/$/, "");
 
   return (
@@ -84,13 +125,18 @@ export default async function CommunityAccessPage({
       </Link>
       <h1 className="text-3xl font-semibold tracking-tight">Your people on WhatsApp</h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        List the people from your home who should be in the Pearl Marina WhatsApp community: you, family, tenants and staff. A volunteer sends each of them an invitation, usually within a week. No questions asked.
+        List the people from your home who should be in the Pearl Marina WhatsApp community: you, family, tenants and staff. Then choose each person’s groups. The community’s WhatsApp account sends their invitations, usually within a week.
       </p>
 
       <div className="mt-6 space-y-4">
-        {query.removed === "soon" ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. They are coming off your list. If no other home has listed them, a volunteer will remove them from WhatsApp, usually within a week.</p> : null}
+        {query.removed === "soon" ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. They are coming off your list. If no other home has listed them, they will be removed from the WhatsApp community and its groups, usually within a week.</p> : null}
         {query.kept ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. They are staying in the community.</p> : null}
-        {saved?.relation ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. {saved.full_name?.split(/\s+/)[0]} is saved as {memberRelationLabels[saved.relation].toLowerCase()}.</p> : null}
+        {saved?.relation ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6 [overflow-wrap:anywhere]" role="status">Done. {saved.full_name?.split(/\s+/)[0]} is saved as {memberRelationLabels[saved.relation].toLowerCase()}.</p> : null}
+        {groupsSaved ? (
+          <p className="rounded-lg bg-secondary p-3 text-sm leading-6 [overflow-wrap:anywhere]" role="status">
+            {groupsSavedMessage(groupsSaved.kind === "self" || !groupsSaved.full_name ? null : groupsSaved.full_name.split(/\s+/)[0], statusesOf.get(groupsSaved.id) ?? [])}
+          </p>
+        ) : null}
         {query.removed === "now" ? <p className="rounded-lg bg-secondary p-3 text-sm leading-6" role="status">Done. They are off your list.</p> : null}
         {query.error ? <p className="rounded-lg bg-red-50 p-3 text-sm leading-6 text-red-800" role="alert">Something went wrong and nothing was changed. Please try again.</p> : null}
 
@@ -127,9 +173,9 @@ export default async function CommunityAccessPage({
                       </PendingButton>
                     );
                     const save = setMemberRelation.bind(null, person.id, option);
-                    // Calling someone an owner opens the owners-only groups to them, so it is worth a second look.
+                    // Moderators go by this when they approve a group meant for owners, so it is worth a second look.
                     return option === "owner" && person.relation !== "owner"
-                      ? <ConfirmForm key={option} action={save} message={`Save ${name} as an owner of your home? Owners can join the groups that are for owners only.`}>{button}</ConfirmForm>
+                      ? <ConfirmForm key={option} action={save} message={`Save ${name} as an owner of your home? Moderators use this when they approve groups that are for owners.`}>{button}</ConfirmForm>
                       : <form key={option} action={save}>{button}</form>;
                   })}
                 </div>
@@ -139,14 +185,16 @@ export default async function CommunityAccessPage({
                   ? "Remove your own number? You have not been added on WhatsApp yet, so it will simply come off your list."
                   : `Remove ${name}? They have not been added on WhatsApp yet, so they will simply come off your list.`
                 : isSelf
-                  ? "Remove your own number? A volunteer will take you out of the Pearl Marina WhatsApp community. Your app account stays."
-                  : `Remove ${name}? If no other home has listed them, a volunteer will take them out of the Pearl Marina WhatsApp community.`;
+                  ? "Remove your own number? You will be taken out of the Pearl Marina WhatsApp community and its groups. Your app account stays."
+                  : `Remove ${name}? If no other home has listed them, they will be taken out of the Pearl Marina WhatsApp community and its groups.`;
+              const summary = groupRequestSummary(statusesOf.get(person.id) ?? []);
+              const attention = groupAttentionLines(attentionOf.get(person.id) ?? []);
               return (
                 <li key={person.id} className="rounded-xl border bg-card p-4 shadow-sm">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 font-medium">
-                        <span className="break-words">{name}</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
                         {isSelf ? <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">You</span> : null}
                         {!isSelf && person.relation ? <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">{memberRelationLabels[person.relation]}</span> : null}
                       </p>
@@ -158,16 +206,36 @@ export default async function CommunityAccessPage({
                   {canRemove && !isSelf ? (
                     person.relation ? (
                       <details className="mt-1">
-                        <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary underline">Change who {firstName} is</summary>
+                        <summary className="inline-flex min-h-11 cursor-pointer items-center py-2 text-sm font-medium text-primary underline [overflow-wrap:anywhere]">Change who {firstName} is</summary>
                         {relationButtons}
                       </details>
                     ) : (
-                      <div className="mt-3 rounded-lg bg-amber-50 p-3 text-amber-900">
+                      <div className="mt-3 rounded-lg bg-amber-50 p-3 text-amber-900 [overflow-wrap:anywhere]">
                         <p className="text-sm font-medium leading-6">Who is {firstName}?</p>
-                        <p className="text-sm leading-6">Some groups are for owners only, so volunteers need to know. Let {firstName} know you told us.</p>
+                        <p className="text-sm leading-6">Some groups need a moderator to agree, and this helps them decide. Let {firstName} know you told us.</p>
                         {relationButtons}
                       </div>
                     )
+                  ) : null}
+                  {canRemove ? (
+                    <Link
+                      href={`/community-access/people/${person.id}`}
+                      className={cn(
+                        "mt-3 flex min-h-14 items-center justify-between gap-3 rounded-lg border p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        groupsLoaded && !summary ? "border-primary bg-primary/5" : "bg-card",
+                      )}
+                    >
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2 font-medium"><span>Groups<span className="sr-only"> for {isSelf ? "you" : name}</span></span> <LinkStatus label="Opening groups" /></span>
+                        {groupsLoaded ? (
+                          <span className="block text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">{summary || "No groups chosen yet. Tap to choose."}</span>
+                        ) : null}
+                        {attention.map((line) => (
+                          <span key={line} className="block text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]">{line}</span>
+                        ))}
+                      </span>
+                      <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                    </Link>
                   ) : null}
                   {canRemove ? (
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -204,13 +272,14 @@ export default async function CommunityAccessPage({
         )}
       </section>
 
-      <Link href="/community-access/groups" className="mt-8 flex min-h-14 items-center justify-between gap-3 rounded-xl border bg-card p-4 font-medium shadow-sm">
-        <span>Find a WhatsApp group to join <LinkStatus label="Opening WhatsApp groups" /></span>
-        <ArrowRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
-      </Link>
+      <p className="mt-6">
+        <Link href="/community-access/groups" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary underline">
+          See all the WhatsApp groups <LinkStatus label="Opening WhatsApp groups" />
+        </Link>
+      </p>
 
-      <p className="mt-6 text-sm leading-6 text-muted-foreground">
-        Only you and the community volunteers can see this list.{" "}
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        Only you and the community moderators can see this list.{" "}
         <Link href="/privacy/community-access" className="font-medium text-primary underline">How we use these details</Link>
       </p>
     </main>

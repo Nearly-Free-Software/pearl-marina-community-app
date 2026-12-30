@@ -3,11 +3,12 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { BookUser, CheckCircle2, MessageCircle, UserPlus } from "lucide-react";
+import { BookUser, CheckCircle2, MessageCircle, UserPlus, UsersRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { LinkStatus } from "@/components/ui/link-status";
 import { PendingButton } from "@/components/ui/pending-button";
 import { COMMUNITY_MEMBER_LIMIT, formatPhone, memberNoticeMessage, memberRelationHints, memberRelationLabels, memberRelations, whatsappChatLink } from "@/lib/community-access";
 import { addCommunityMember, type AddMemberState } from "./actions";
@@ -31,7 +32,7 @@ export function AddPeople({
   /** Present when the homeowner has not yet listed themselves and their profile has a name and number. */
   ownNumber: { name: string; phone: string } | null;
   listFull: boolean;
-  /** Someone whose removal is still waiting for a volunteer; their place is not free yet. */
+  /** Someone who is still to be removed on WhatsApp; their place is not free yet. */
   beingRemovedName: string | null;
   /** Ids of the people currently on the list, so an old success message can be dropped. */
   liveIds: string[];
@@ -119,20 +120,27 @@ export function AddPeople({
         <div ref={messageRef} tabIndex={-1} role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900 outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <p className="flex items-start gap-2 text-sm font-medium leading-6">
             <CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-            <span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
               {added.isSelf
                 ? added.inCommunity
-                  ? "You are on the list, and already in the community. Nothing more to do."
-                  : "You are on the list. A volunteer will send you a WhatsApp invitation, usually within a week."
+                  ? "You are on the list, and already in the community. Choose your groups next."
+                  : "You are on the list. The community’s WhatsApp account will send you an invitation, usually within a week. Choose your groups next."
                 : added.inCommunity
-                  ? `${addedFirstName} is already in the community. Nothing more to do.`
-                  : `${addedFirstName} is on your list. A volunteer will send them a WhatsApp invitation, usually within a week.`}
+                  ? `${addedFirstName} is on your list, and already in the community. Choose their groups next.`
+                  : `${addedFirstName} is on your list. The community’s WhatsApp account will send them an invitation, usually within a week. Choose their groups next.`}
             </span>
           </p>
+          <Button asChild className="mt-3 h-auto min-h-12 w-full bg-emerald-700 py-2 text-white hover:bg-emerald-800">
+            <Link href={`/community-access/people/${added.id}`}>
+              <UsersRound className="size-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{added.isSelf ? "Choose your groups" : `Choose ${addedFirstName}’s groups`}</span>
+              <LinkStatus label="Opening groups" />
+            </Link>
+          </Button>
           {!added.isSelf && !added.inCommunity ? (
-            <Button asChild className="mt-3 min-h-12 w-full bg-emerald-700 text-white hover:bg-emerald-800">
+            <Button asChild variant="outline" className="mt-3 h-auto min-h-12 w-full border-emerald-300 bg-white py-2 text-emerald-900 hover:bg-emerald-100">
               <a href={whatsappChatLink(added.phone, memberNoticeMessage({ memberName: added.name, sponsorName, origin }))} target="_blank" rel="noopener noreferrer">
-                <MessageCircle className="size-4" aria-hidden="true" /> Tell {addedFirstName} on WhatsApp
+                <MessageCircle className="size-4 shrink-0" aria-hidden="true" /> <span className="min-w-0 [overflow-wrap:anywhere]">Tell {addedFirstName} on WhatsApp</span>
               </a>
             </Button>
           ) : null}
@@ -142,7 +150,7 @@ export function AddPeople({
       {listFull ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900" role="status">
           {beingRemovedName
-            ? `Your list is full (${COMMUNITY_MEMBER_LIMIT} people). A place frees up once a volunteer has removed ${beingRemovedName} from WhatsApp, usually within a week.`
+            ? `Your list is full (${COMMUNITY_MEMBER_LIMIT} people). A place frees up once ${beingRemovedName} has been removed from WhatsApp, usually within a week.`
             : `Your list is full (${COMMUNITY_MEMBER_LIMIT} people). Remove someone to add another.`}
         </p>
       ) : (

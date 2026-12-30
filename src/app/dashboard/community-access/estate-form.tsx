@@ -42,7 +42,7 @@ export function EstateForm({ initialRequestKey, defaultReviewBy }: { initialRequ
         <textarea id="estate_note" name="note" defaultValue={state.values?.note} rows={2} maxLength={500} required className={`${fieldClass} py-2`} placeholder="e.g. Security supervisor; tenant in Block C (landlord not on the app)" />
       </div>
       {state.error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{state.error}</p> : null}
-      {state.saved ? <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Saved. If they still need an invitation, they are now under “To invite”.</p> : null}
+      {state.saved ? <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Saved. Tap “Groups” on their card to choose their groups. If they still need an invitation, they are now under “To invite”.</p> : null}
       <PendingButton pendingLabel="Saving…" className="min-h-12 w-full sm:w-auto">Add estate member</PendingButton>
     </form>
   );

@@ -13,8 +13,8 @@ export const whatsappGroupSectionLabels: Record<WhatsappGroupSection, string> = 
 export const whatsappGroupVisibilities = ["open", "by_invitation", "hidden"] as const satisfies readonly WhatsappGroupVisibility[];
 
 export const whatsappGroupVisibilityLabels: Record<WhatsappGroupVisibility, string> = {
-  open: "The group and its join link",
-  by_invitation: "The group, but no link (members are invited)",
+  open: "The group, and they can choose it",
+  by_invitation: "The group, but they cannot choose it",
   hidden: "Nothing (hidden)",
 };
 
@@ -38,7 +38,7 @@ export function parseGroupInviteLink(input: string): string | null | undefined {
   return inviteLinkPattern.test(link) ? link : undefined;
 }
 
-export type WhatsappGroupInput = Pick<WhatsappGroup, "name" | "purpose" | "audience" | "section" | "sub_community" | "invite_link" | "sort_order" | "visibility" | "owners_only">;
+export type WhatsappGroupInput = Pick<WhatsappGroup, "name" | "purpose" | "audience" | "section" | "sub_community" | "invite_link" | "sort_order" | "visibility" | "needs_approval">;
 
 export type WhatsappGroupFormValues = {
   name: string;
@@ -50,7 +50,7 @@ export type WhatsappGroupFormValues = {
   sort_order: string;
   visibility: string;
   /** "yes" when the box is ticked. */
-  owners_only: string;
+  needs_approval: string;
 };
 
 export function validateWhatsappGroup(values: WhatsappGroupFormValues):
@@ -67,7 +67,7 @@ export function validateWhatsappGroup(values: WhatsappGroupFormValues):
   if (audience.length > WHATSAPP_GROUP_AUDIENCE_MAX) return { error: `Keep “Who it is for” to ${WHATSAPP_GROUP_AUDIENCE_MAX} characters.` };
   if (!whatsappGroupSections.includes(values.section as WhatsappGroupSection)) return { error: "Choose where the group is listed." };
   if (values.sub_community && !subCommunities.includes(values.sub_community as SubCommunity)) return { error: "Choose a valid community." };
-  if (link === undefined) return { error: "That is not a WhatsApp group link. It should look like https://chat.whatsapp.com/AbC123… Leave it empty if there is no link to share." };
+  if (link === undefined) return { error: "That is not a WhatsApp group link. It should look like https://chat.whatsapp.com/AbC123… Leave it empty if there is no link yet." };
   if (!whatsappGroupVisibilities.includes(values.visibility as WhatsappGroupVisibility)) return { error: "Choose what homeowners see." };
   if (sortText && !/^\d{1,4}$/.test(sortText)) return { error: "Position must be a number from 0 to 9999." };
 
@@ -81,18 +81,20 @@ export function validateWhatsappGroup(values: WhatsappGroupFormValues):
       invite_link: link,
       sort_order: sortText ? Number(sortText) : 500,
       visibility: values.visibility as WhatsappGroupVisibility,
-      owners_only: values.owners_only === "yes",
+      needs_approval: values.needs_approval === "yes",
     },
   };
 }
 
-export type ListedWhatsappGroup = Pick<WhatsappGroup, "id" | "name" | "purpose" | "audience" | "section" | "sub_community" | "invite_link" | "sort_order" | "visibility" | "owners_only">;
+export type ListedWhatsappGroup = Pick<WhatsappGroup, "id" | "name" | "purpose" | "audience" | "section" | "sub_community" | "invite_link" | "sort_order" | "visibility" | "needs_approval">;
 
-/** What a homeowner is given: hidden groups are dropped and invitation-only groups lose their link. */
+/**
+ * What a homeowner is given: hidden groups are dropped, and no join links at
+ * all. Invitations are sent by the community's WhatsApp account, never copied
+ * out of the app.
+ */
 export function whatsappGroupsForHomeowners(groups: ListedWhatsappGroup[]): ListedWhatsappGroup[] {
-  return groups
-    .filter((group) => group.visibility !== "hidden")
-    .map((group) => (group.visibility === "open" ? group : { ...group, invite_link: null }));
+  return groups.filter((group) => group.visibility !== "hidden").map((group) => ({ ...group, invite_link: null }));
 }
 
 function inOrder(a: ListedWhatsappGroup, b: ListedWhatsappGroup) {
@@ -123,12 +125,6 @@ export function whatsappGroupMatches(group: Pick<WhatsappGroup, "name" | "purpos
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const text = `${group.name} ${group.purpose} ${group.audience ?? ""} ${heading}`.toLowerCase();
   return words.every((word) => text.includes(word));
-}
-
-/** Opens WhatsApp with a ready-written message, so a homeowner can pick who from their home to send a group to. */
-export function whatsappGroupShareLink(group: Pick<WhatsappGroup, "name" | "invite_link"> & { owners_only?: boolean }) {
-  const message = `Join the “${group.name}” group in the Pearl Marina WhatsApp community${group.owners_only ? " (for owners only)" : ""}: ${group.invite_link}`;
-  return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
 /** A group as the sync tool read it from WhatsApp. */
@@ -196,7 +192,7 @@ export type WhatsappGroupSyncPlan = {
   updates: { id: string; name: string; seen: boolean; patch: Partial<Pick<WhatsappGroup, "name" | "invite_link" | "whatsapp_jid" | "visibility">> }[];
   inserts: Pick<WhatsappGroup, "name" | "purpose" | "invite_link" | "whatsapp_jid" | "visibility" | "sort_order">[];
   report: {
-    /** New in WhatsApp; saved hidden until a volunteer checks them. */
+    /** New in WhatsApp; saved hidden until a moderator checks them. */
     added: string[];
     linkChanged: string[];
     renamed: { from: string; to: string }[];
@@ -219,7 +215,7 @@ export type WhatsappGroupSyncPlan = {
 
 /**
  * Works out how to bring the app's list in line with WhatsApp without losing
- * what volunteers wrote. The sync changes a group's name, link and WhatsApp
+ * what moderators wrote. The sync changes a group's name, link and WhatsApp
  * id, and with `hideMissing` it hides a group WhatsApp no longer has.
  *
  * Only a row that has a WhatsApp id is hidden: it was seen there before, so

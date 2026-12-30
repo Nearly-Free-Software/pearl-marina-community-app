@@ -1,6 +1,6 @@
 import type { CommunityMember, CommunityMemberRelation, CommunityMemberStatus, CommunityRole, Profile, SubCommunity } from "@/types/database";
 
-export const COMMUNITY_ACCESS_PRIVACY_VERSION = "2026-12-26";
+export const COMMUNITY_ACCESS_PRIVACY_VERSION = "2026-12-27";
 export const COMMUNITY_MEMBER_LIMIT = 10;
 export const COMMUNITY_REMOVAL_RETENTION_DAYS = 30;
 export const COMMUNITY_WORKLIST_STALE_DAYS = 8;
@@ -28,26 +28,10 @@ export function parseMemberRelation(value: unknown): CommunityMemberRelation | n
   return memberRelations.includes(value as CommunityMemberRelation) ? (value as CommunityMemberRelation) : null;
 }
 
-export type OwnersOnlyAnswer = "yes" | "no" | "unknown";
-
-/**
- * Sums up every current listing of one number: who the person is said to be,
- * and whether they may join a group that is for owners only. One home calling
- * them an owner is enough. A listing made before the question was asked leaves
- * it unknown, and so does an owner whose homeowner account has since been
- * closed or switched off: a volunteer should check before trusting that one.
- */
-export function summariseListings(rows: Pick<CommunityMember, "kind" | "relation" | "status">[]): { relations: CommunityMemberRelation[]; ownersOnly: OwnersOnlyAnswer } {
-  const relationOf = (row: Pick<CommunityMember, "kind" | "relation">) => (row.kind === "self" ? "owner" : row.relation);
-  const said = new Set(rows.map(relationOf));
-  const relations = memberRelations.filter((relation) => said.has(relation));
-  const current = (row: Pick<CommunityMember, "status">) => row.status === "requested" || row.status === "active";
-  const ownersOnly = rows.some((row) => current(row) && relationOf(row) === "owner")
-    ? "yes"
-    : rows.some((row) => relationOf(row) === "owner" || (row.kind === "sponsored" && row.relation === null))
-      ? "unknown"
-      : "no";
-  return { relations, ownersOnly };
+/** Who the homes that list one number say the person is. A homeowner's own number is always an owner. */
+export function relationsOf(rows: Pick<CommunityMember, "kind" | "relation">[]): CommunityMemberRelation[] {
+  const said = new Set(rows.map((row) => (row.kind === "self" ? "owner" : row.relation)));
+  return memberRelations.filter((relation) => said.has(relation));
 }
 
 const phonePattern = /^\+[1-9]\d{7,14}$/;
@@ -161,7 +145,7 @@ export function buildWorklist(members: WorklistMember[], now = new Date()): Work
       subCommunities: unique(source.map((row) => row.sub_community)),
       sponsorIds: unique(source.map((row) => row.sponsor_id)),
       isEstate: source.some((row) => row.kind === "estate"),
-      relations: summariseListings(source).relations,
+      relations: relationsOf(source),
       waitingSince: waitingSince ?? source[0].created_at,
       graceUntil: oldest(source.map((row) => row.grace_until)) ?? null,
       reason: null,
@@ -190,7 +174,7 @@ export function buildWorklist(members: WorklistMember[], now = new Date()): Work
   return worklist;
 }
 
-/** A volunteer tried to add this number and could not, e.g. it is not on WhatsApp. */
+/** The invitation could not be delivered to this number and could not, e.g. it is not on WhatsApp. */
 export function couldNotBeAdded(member: Pick<CommunityMember, "status" | "applied_at" | "removal_requested_at">) {
   return member.status === "removed" && member.applied_at === null && member.removal_requested_at === null;
 }
@@ -205,14 +189,14 @@ export function memberDisplay(
   const them = isSelf ? "you" : "them";
   if (member.status === "active") {
     return { label: "In the community", detail: isSelf
-      ? "A volunteer has sent you the invitation. If you have not joined yet, tap it in WhatsApp."
-      : "A volunteer has sent them the invitation. If they have not joined yet, ask them to tap it in WhatsApp.", tone: "success" };
+      ? "Your invitation has been sent on WhatsApp. If you have not joined yet, tap it there."
+      : "Their invitation has been sent on WhatsApp. If they have not joined yet, ask them to tap it there.", tone: "success" };
   }
   if (member.status === "requested") {
-    return { label: "Being added", detail: `A volunteer will send ${them} a WhatsApp invitation, usually within a week.`, tone: "waiting" };
+    return { label: "Being added", detail: `The community’s WhatsApp account will send ${them} an invitation, usually within a week.`, tone: "waiting" };
   }
   if (member.status === "removal_requested") {
-    return { label: "Being removed", detail: `A volunteer will remove ${them} from WhatsApp, usually within a week.`, tone: "waiting" };
+    return { label: "Being removed", detail: `${isSelf ? "You" : "They"} will be removed from the WhatsApp community, usually within a week.`, tone: "waiting" };
   }
   if (couldNotBeAdded(member)) {
     return { label: "Could not be added", detail: `Check that the number is on WhatsApp, then add ${them === "you" ? "yourself" : "them"} again.`, tone: "problem" };
@@ -232,16 +216,16 @@ export function communityInviteLink() {
   return /^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]{10,64}$/.test(link) ? link : null;
 }
 
-/** What a volunteer sends to someone a homeowner has listed. */
+/** What a moderator sends by hand to someone a homeowner has listed, when the invitation cannot wait for the community’s WhatsApp account. */
 export function memberInviteMessage({ memberName, inviteLink }: { memberName: string | null; inviteLink: string }) {
   const firstName = memberName?.trim().split(/\s+/)[0];
-  return `Hello${firstName ? ` ${firstName}` : ""}, this is a Pearl Marina community volunteer. Your homeowner has listed you for the Pearl Marina WhatsApp community. Tap this link to join: ${inviteLink}`;
+  return `Hello${firstName ? ` ${firstName}` : ""}, this is a moderator of the Pearl Marina WhatsApp community. Your homeowner has listed you for the Pearl Marina WhatsApp community. Tap this link to join: ${inviteLink}`;
 }
 
 export function memberNoticeMessage({ memberName, sponsorName, origin }: { memberName: string; sponsorName: string | null; origin: string }) {
   const firstName = memberName.trim().split(/\s+/)[0];
   const from = sponsorName ? ` It’s ${sponsorName.trim()}.` : "";
-  return `Hi ${firstName}.${from} I’ve added your name and WhatsApp number to my home’s list for the Pearl Marina WhatsApp community, so a volunteer will send you an invitation to join this week. How your details are used: ${origin}/privacy/community-access`;
+  return `Hi ${firstName}.${from} I’ve added your name and WhatsApp number to my home’s list for the Pearl Marina WhatsApp community, so the community’s WhatsApp account will send you an invitation to join this week. How your details are used: ${origin}/privacy/community-access`;
 }
 
 /** Whole days an item has been waiting, for flagging overdue work. */

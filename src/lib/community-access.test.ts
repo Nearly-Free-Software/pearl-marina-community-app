@@ -13,7 +13,7 @@ import {
   memberNoticeMessage,
   normalizePhone,
   parseMemberRelation,
-  summariseListings,
+  relationsOf,
   stillWanted,
   daysWaiting,
   whatsappChatLink,
@@ -53,7 +53,7 @@ describe("community access permissions", () => {
     expect(canSponsorMembers("community_manager")).toBe(false);
   });
 
-  it("opens the worklist only to administrators and flagged volunteers", () => {
+  it("opens the worklist only to administrators and flagged moderators", () => {
     expect(canManageCommunity({ role: "admin", can_manage_community: false })).toBe(true);
     expect(canManageCommunity({ role: "homeowner", can_manage_community: true })).toBe(true);
     expect(canManageCommunity({ role: "community_manager", can_manage_community: false })).toBe(false);
@@ -197,7 +197,7 @@ describe("WhatsApp links", () => {
     expect(whatsappChatLink("+256772123456", "Hi there")).toBe("https://wa.me/256772123456?text=Hi%20there");
   });
 
-  it("writes the volunteer's invitation only around a genuine WhatsApp link", () => {
+  it("writes the moderator's invitation only around a genuine WhatsApp link", () => {
     const previous = process.env.COMMUNITY_WHATSAPP_INVITE_LINK;
     try {
       process.env.COMMUNITY_WHATSAPP_INVITE_LINK = "https://chat.whatsapp.com/AbCdEf123456";
@@ -230,36 +230,11 @@ describe("who a listed person is", () => {
     expect(parseMemberRelation(null)).toBeNull();
   });
 
-  it("lets a tenant into the community but not into owners-only groups", () => {
-    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "tenant" }])).toEqual({ relations: ["tenant"], ownersOnly: "no" });
-    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "family" }, { kind: "sponsored", status: "active", relation: "staff" }])).toEqual({ relations: ["family", "staff"], ownersOnly: "no" });
-  });
-
-  it("treats a homeowner's own number and a listed co-owner as owners", () => {
-    expect(summariseListings([{ kind: "self", status: "active", relation: "owner" }]).ownersOnly).toBe("yes");
-    // Rows written before the question existed have no answer, but a homeowner's own number is still an owner.
-    expect(summariseListings([{ kind: "self", status: "active", relation: null }])).toEqual({ relations: ["owner"], ownersOnly: "yes" });
-    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "owner" }]).ownersOnly).toBe("yes");
-  });
-
-  it("counts one home calling them an owner as enough", () => {
-    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "tenant" }, { kind: "sponsored", status: "active", relation: "owner" }])).toEqual({ relations: ["owner", "tenant"], ownersOnly: "yes" });
-  });
-
-  it("does not guess for people listed before the question was asked", () => {
-    expect(summariseListings([{ kind: "sponsored", status: "active", relation: null }])).toEqual({ relations: [], ownersOnly: "unknown" });
-    expect(summariseListings([{ kind: "sponsored", status: "active", relation: "tenant" }, { kind: "sponsored", status: "active", relation: null }]).ownersOnly).toBe("unknown");
-  });
-
-  it("asks the volunteer to check when the owner's homeowner account is closed or switched off", () => {
-    expect(summariseListings([{ kind: "self", status: "orphaned", relation: "owner" }])).toEqual({ relations: ["owner"], ownersOnly: "unknown" });
-    expect(summariseListings([{ kind: "sponsored", status: "orphaned", relation: "owner" }]).ownersOnly).toBe("unknown");
-    expect(summariseListings([{ kind: "sponsored", status: "orphaned", relation: "owner" }, { kind: "sponsored", status: "requested", relation: "owner" }]).ownersOnly).toBe("yes");
-    expect(summariseListings([{ kind: "sponsored", status: "orphaned", relation: "tenant" }]).ownersOnly).toBe("no");
-  });
-
-  it("never treats an estate entry as an owner", () => {
-    expect(summariseListings([{ kind: "estate", status: "active", relation: null }])).toEqual({ relations: [], ownersOnly: "no" });
+  it("lists what each home says, with a homeowner's own number always an owner", () => {
+    expect(relationsOf([{ kind: "sponsored", relation: "tenant" }])).toEqual(["tenant"]);
+    expect(relationsOf([{ kind: "sponsored", relation: "tenant" }, { kind: "sponsored", relation: "owner" }])).toEqual(["owner", "tenant"]);
+    expect(relationsOf([{ kind: "self", relation: null }])).toEqual(["owner"]);
+    expect(relationsOf([{ kind: "sponsored", relation: null }, { kind: "estate", relation: null }])).toEqual([]);
   });
 
   it("shows the worklist who each person is", () => {

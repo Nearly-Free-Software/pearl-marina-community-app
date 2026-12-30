@@ -14,6 +14,7 @@ import {
   normalizePhone,
   parseMemberRelation,
 } from "@/lib/community-access";
+import { loadAnnouncementsGroupId } from "@/lib/group-requests-data";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type AddMemberState = {
@@ -24,6 +25,8 @@ export type AddMemberState = {
 };
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** More groups than the estate will ever have; a longer list did not come from the app. */
+const MEMBER_GROUPS_MAX = 300;
 const GENERIC_ERROR = "Something went wrong and nothing was saved. Please try again.";
 
 async function requireSponsor() {
@@ -113,7 +116,7 @@ export async function removeCommunityMember(memberId: string) {
   redirect(`/community-access?removed=${outcome === "removed_never_added" ? "now" : "soon"}`);
 }
 
-/** Cancels a removal that a volunteer has not carried out yet. */
+/** Cancels a removal that has not been carried out on WhatsApp yet. */
 export async function keepCommunityMember(memberId: string) {
   const profile = await requireSponsor();
   if (!uuidPattern.test(memberId)) redirect("/community-access");
@@ -165,4 +168,48 @@ export async function setMemberRelation(memberId: string, value: string) {
 
   revalidatePath("/community-access");
   redirect(error || !data?.length ? "/community-access?error=1" : `/community-access?saved=${memberId}`);
+}
+
+/**
+ * Sets the WhatsApp groups one person on the homeowner's list should be in to
+ * exactly the ticked ones. The community's WhatsApp account does the rest.
+ */
+export async function saveMemberGroups(memberId: string, formData: FormData) {
+  const profile = await requireSponsor();
+  if (!uuidPattern.test(memberId)) redirect("/community-access");
+
+  const picked = [...new Set(formData.getAll("group").map(String))];
+  if (picked.length > MEMBER_GROUPS_MAX || picked.some((id) => !uuidPattern.test(id))) redirect("/community-access?error=1");
+
+  // The table is closed to browser clients. Only this homeowner's own list is read here, and the database checks it again before changing anything.
+  const admin = createAdminClient();
+  const { data: member, error: memberError } = await admin
+    .from("community_members")
+    .select("id")
+    .eq("id", memberId)
+    .eq("sponsor_id", profile.id)
+    .in("status", ["requested", "active"])
+    .maybeSingle();
+  if (memberError) console.error("[community-access:groups] Could not load the person", { code: memberError.code });
+  if (!member) redirect("/community-access?error=1");
+
+  // The database only changes groups people can choose, so a place this person has in any other
+  // group is left alone. The announcements group is the community itself and is never a choice.
+  const announcements = await loadAnnouncementsGroupId(admin);
+
+  const { data: outcome, error } = await admin.rpc("community_member_set_groups", {
+    p_member_id: member.id,
+    p_sponsor_id: profile.id,
+    p_group_ids: picked.filter((id) => id !== announcements),
+    p_actor: profile.id,
+    p_approves: false,
+  });
+  if (error) console.error("[community-access:groups] Failed", { code: error.code });
+  // The notice in force now is the one that covers keeping these choices and messaging the person.
+  if (!error && outcome === "ok") {
+    await admin.from("community_members").update({ privacy_notice_version: COMMUNITY_ACCESS_PRIVACY_VERSION }).eq("id", member.id).eq("sponsor_id", profile.id);
+  }
+
+  revalidatePath("/community-access");
+  redirect(error || outcome !== "ok" ? "/community-access?error=1" : `/community-access?groups=${member.id}`);
 }

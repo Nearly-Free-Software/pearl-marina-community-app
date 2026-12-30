@@ -15,6 +15,8 @@ const accountDeletionMigration = readFileSync(join(process.cwd(), "supabase/migr
 const communityAccessMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224120000_community_access.sql"), "utf8");
 const whatsappGroupsMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261224210000_whatsapp_groups.sql"), "utf8");
 const memberRelationMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261226120000_member_relation_and_owner_groups.sql"), "utf8");
+const groupRequestsMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261227120000_group_requests.sql"), "utf8");
+const retireOwnersOnlyMigration = readFileSync(join(process.cwd(), "supabase/migrations/20261227130000_retire_owners_only.sql"), "utf8");
 const supabaseConfig = readFileSync(join(process.cwd(), "supabase/config.toml"), "utf8");
 const magicLinkTemplate = readFileSync(join(process.cwd(), "supabase/templates/magic-link.html"), "utf8");
 
@@ -288,5 +290,41 @@ describe("member relation and owners-only groups migration", () => {
   it("erases the relation with the rest of a person's details, whatever code runs the erase", () => {
     expect(memberRelationMigration).toContain("if new.anonymized_at is not null then\n    new.relation = null;");
     expect(memberRelationMigration).toContain("revoke all on function private.clear_erased_community_member_relation() from public, anon, authenticated");
+  });
+});
+
+describe("group requests migration", () => {
+  it("closes the requests table to browsers", () => {
+    expect(groupRequestsMigration).toContain("alter table public.community_group_requests enable row level security");
+    expect(groupRequestsMigration).toContain("revoke all on table public.community_group_requests from anon, authenticated");
+    expect(groupRequestsMigration).not.toMatch(/grant [^;]* to (anon|authenticated)/);
+    expect(groupRequestsMigration).not.toContain("create policy");
+  });
+
+  it("keeps every function locked down and on an empty search path", () => {
+    const created = groupRequestsMigration.match(/create function (private|public)\.\w+/g) ?? [];
+    const revoked = groupRequestsMigration.match(/revoke all on function (private|public)\.\w+/g) ?? [];
+    expect(created.length).toBe(4);
+    expect(revoked.length).toBe(created.length);
+    expect(groupRequestsMigration.match(/set search_path = ''/g)?.length).toBe(created.length);
+    expect(groupRequestsMigration).toContain("grant execute on function public.community_member_set_groups(uuid, uuid, uuid[], uuid, boolean) to service_role");
+  });
+
+  it("only lets a person's groups be set from the list they are on", () => {
+    expect(groupRequestsMigration).toContain("(p_sponsor_id is not null and m.sponsor_id = p_sponsor_id)");
+    expect(groupRequestsMigration).toContain("or (p_sponsor_id is null and m.kind = 'estate')");
+    expect(groupRequestsMigration).toContain("m.status in ('requested', 'active')");
+  });
+
+  it("sends requests for groups that need it to a moderator unless a moderator is choosing", () => {
+    expect(groupRequestsMigration.match(/case when g\.needs_approval and not p_approves then 'waiting' else 'approved' end/g)?.length).toBe(2);
+    expect(groupRequestsMigration).toContain("g.visibility = 'open'");
+  });
+
+  it("does not disturb the version of the app that is live while it is applied", () => {
+    expect(groupRequestsMigration).not.toContain("drop column");
+    expect(groupRequestsMigration).not.toMatch(/set visibility/);
+    expect(retireOwnersOnlyMigration).toContain("drop column owners_only");
+    expect(retireOwnersOnlyMigration).toContain("where needs_approval and visibility = 'by_invitation'");
   });
 });
