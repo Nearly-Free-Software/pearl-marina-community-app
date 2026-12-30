@@ -96,10 +96,29 @@ export type WhatsappGroup = {
   invite_link: string | null;
   sort_order: number;
   visibility: WhatsappGroupVisibility;
-  owners_only: boolean;
+  needs_approval: boolean;
+  /** The community's own announcements group: never a choice, never a removal. */
+  is_announcements: boolean;
   whatsapp_jid: string | null;
   synced_at: string | null;
   updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CommunityGroupRequestStatus = "waiting" | "approved" | "declined" | "invited" | "joined" | "leaving" | "left";
+
+export type CommunityGroupRequest = {
+  id: string;
+  member_id: string;
+  group_id: string;
+  status: CommunityGroupRequestStatus;
+  requested_by: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  invited_at: string | null;
+  joined_at: string | null;
+  left_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -201,6 +220,12 @@ export type Database = {
         Update: Partial<CommunityMember>;
         Relationships: [];
       };
+      community_group_requests: {
+        Row: CommunityGroupRequest;
+        Insert: Pick<CommunityGroupRequest, "member_id" | "group_id" | "status"> & Partial<Omit<CommunityGroupRequest, "member_id" | "group_id" | "status">>;
+        Update: Partial<CommunityGroupRequest>;
+        Relationships: [];
+      };
       whatsapp_groups: {
         Row: WhatsappGroup;
         Insert: Pick<WhatsappGroup, "name" | "purpose"> & Partial<Omit<WhatsappGroup, "name" | "purpose">>;
@@ -246,12 +271,16 @@ export type Database = {
         };
         Returns: { member_id: string | null; member_status: CommunityMemberStatus | null; outcome: "added" | "kept" | "duplicate" | "rate_limited" }[];
       };
+      community_member_set_groups: {
+        Args: { p_member_id: string; p_sponsor_id: string | null; p_group_ids: string[]; p_actor: string; p_approves: boolean };
+        Returns: "ok" | "changed";
+      };
       community_member_withdraw: {
         Args: { p_member_id: string; p_sponsor_id: string | null };
         Returns: "removed_never_added" | "removed" | "removal_requested" | "changed";
       };
       community_phone_resolve: {
-        Args: { p_member_id: string; p_action: "added" | "not_added" | "removed"; p_actor: string };
+        Args: { p_member_id: string; p_action: "added" | "not_added" | "removed"; p_actor: string | null };
         Returns: "ok" | "changed";
       };
       community_members_settle_all: {

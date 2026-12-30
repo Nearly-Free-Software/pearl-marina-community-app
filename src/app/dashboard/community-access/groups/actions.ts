@@ -9,6 +9,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { validateWhatsappGroup, type WhatsappGroupFormValues } from "@/lib/whatsapp-groups";
 
 const EDITOR = "/dashboard/community-access/groups";
+
+/** Everywhere the group list is shown: this editor, and the homeowners' own pages for choosing groups. */
+function revalidateGroupLists() {
+  revalidatePath(EDITOR);
+  revalidatePath("/community-access", "layout");
+}
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function requireCommunityManager() {
@@ -36,7 +42,7 @@ export async function saveWhatsappGroup(state: GroupFormState, formData: FormDat
     invite_link: String(formData.get("invite_link") ?? ""),
     sort_order: String(formData.get("sort_order") ?? ""),
     visibility: String(formData.get("visibility") ?? ""),
-    owners_only: formData.get("owners_only") === "yes" ? "yes" : "",
+    needs_approval: formData.get("needs_approval") === "yes" ? "yes" : "",
   };
   // Returning what was typed lets the form restore it after an error.
   const fail = (error: string): GroupFormState => ({ error, values, attempt: (state.attempt ?? 0) + 1 });
@@ -49,7 +55,7 @@ export async function saveWhatsappGroup(state: GroupFormState, formData: FormDat
 
   const admin = createAdminClient();
   const row = { ...parsed.data, updated_by: manager.id };
-  // An edit only applies to the version of the group this volunteer was looking at.
+  // An edit only applies to the version of the group this moderator was looking at.
   const { data, error } = id
     ? await admin.from("whatsapp_groups").update(row).eq("id", id).eq("updated_at", loadedAt).select("id")
     : await admin.from("whatsapp_groups").insert(row).select("id");
@@ -68,8 +74,7 @@ export async function saveWhatsappGroup(state: GroupFormState, formData: FormDat
       : "Someone else removed this group. Refresh the page to see the current list.");
   }
 
-  revalidatePath(EDITOR);
-  revalidatePath("/community-access/groups");
+  revalidateGroupLists();
   redirect(`${EDITOR}?done=${id ? "saved" : "added"}&group=${savedId}#group-${savedId}`);
 }
 
@@ -82,7 +87,8 @@ export async function deleteWhatsappGroup(groupId: string) {
     console.error("[whatsapp-groups] Delete failed", { code: error.code });
     redirect(`${EDITOR}?error=1`);
   }
-  revalidatePath(EDITOR);
-  revalidatePath("/community-access/groups");
+  revalidateGroupLists();
+  // People's choices for the group went with it, so the worklist may have fewer requests to decide.
+  revalidatePath("/dashboard/community-access");
   redirect(`${EDITOR}?done=removed`);
 }

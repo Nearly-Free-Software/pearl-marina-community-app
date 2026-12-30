@@ -7,7 +7,6 @@ import {
   parseSyncedWhatsappGroups,
   planWhatsappGroupSync,
   whatsappGroupMatches,
-  whatsappGroupShareLink,
   whatsappGroupsForHomeowners,
   WHATSAPP_SYNC_PLACEHOLDER_PURPOSE,
   type ListedWhatsappGroup,
@@ -27,7 +26,7 @@ function group(overrides: Partial<ListedWhatsappGroup>): ListedWhatsappGroup {
     invite_link: link,
     sort_order: 500,
     visibility: "open",
-    owners_only: false,
+    needs_approval: false,
     ...overrides,
   };
 }
@@ -41,7 +40,7 @@ const form: WhatsappGroupFormValues = {
   invite_link: link,
   sort_order: "",
   visibility: "open",
-  owners_only: "",
+  needs_approval: "",
 };
 
 describe("parseGroupInviteLink", () => {
@@ -82,7 +81,7 @@ describe("validateWhatsappGroup", () => {
       invite_link: link,
       sort_order: 500,
       visibility: "open",
-      owners_only: false,
+      needs_approval: false,
     });
   });
 
@@ -132,17 +131,6 @@ describe("arrangeWhatsappGroups", () => {
   });
 });
 
-describe("whatsappGroupsForHomeowners", () => {
-  it("drops hidden groups and never hands out the link of an invitation-only group", () => {
-    const shown = whatsappGroupsForHomeowners([
-      group({ name: "Open" }),
-      group({ name: "Board", visibility: "by_invitation" }),
-      group({ name: "Admins", visibility: "hidden" }),
-    ]);
-    expect(shown.map((item) => [item.name, item.invite_link])).toEqual([["Open", link], ["Board", null]]);
-  });
-});
-
 describe("whatsappGroupMatches", () => {
   const target = { name: "Block C", purpose: "For people living in Block C of the Bellavista Apartments.", audience: "Homeowners and tenants" };
 
@@ -157,14 +145,6 @@ describe("whatsappGroupMatches", () => {
     expect(whatsappGroupMatches(target, "tenants")).toBe(true);
     expect(whatsappGroupMatches(target, "committees")).toBe(false);
     expect(whatsappGroupMatches(target, "committees", "Committees")).toBe(true);
-  });
-});
-
-describe("whatsappGroupShareLink", () => {
-  it("opens WhatsApp with a message that names the group and carries its link", () => {
-    const url = new URL(whatsappGroupShareLink({ name: "Block C & D", invite_link: link }));
-    expect(url.origin + url.pathname).toBe("https://wa.me/");
-    expect(url.searchParams.get("text")).toBe(`Join the “Block C & D” group in the Pearl Marina WhatsApp community: ${link}`);
   });
 });
 
@@ -415,22 +395,22 @@ describe("planWhatsappGroupSync", () => {
   });
 });
 
-describe("owners-only groups", () => {
-  it("reads the tick box and nothing else as owners only", () => {
-    expect(validateWhatsappGroup(form).data?.owners_only).toBe(false);
-    expect(validateWhatsappGroup({ ...form, owners_only: "yes" }).data?.owners_only).toBe(true);
-    expect(validateWhatsappGroup({ ...form, owners_only: "true" }).data?.owners_only).toBe(false);
+describe("groups that need a moderator", () => {
+  it("reads the tick box and nothing else as needing approval", () => {
+    expect(validateWhatsappGroup(form).data?.needs_approval).toBe(false);
+    expect(validateWhatsappGroup({ ...form, needs_approval: "yes" }).data?.needs_approval).toBe(true);
+    expect(validateWhatsappGroup({ ...form, needs_approval: "true" }).data?.needs_approval).toBe(false);
   });
 
-  it("says so in the message a homeowner shares", () => {
-    const plain = decodeURIComponent(whatsappGroupShareLink(group({ name: "Block C" })));
-    const owners = decodeURIComponent(whatsappGroupShareLink(group({ name: "Owners Only", owners_only: true })));
-    expect(plain).not.toContain("owners only");
-    expect(owners).toContain("(for owners only): " + link);
-  });
-
-  it("keeps the flag on what homeowners are given", () => {
-    const [shown] = whatsappGroupsForHomeowners([group({ name: "Owners Only", owners_only: true })]);
-    expect(shown.owners_only).toBe(true);
+  it("never gives a homeowner a join link", () => {
+    const shown = whatsappGroupsForHomeowners([
+      group({ name: "Block C" }),
+      group({ name: "Owners Only", needs_approval: true }),
+      group({ name: "Board", visibility: "by_invitation" }),
+      group({ name: "Admins", visibility: "hidden" }),
+    ]);
+    expect(shown.map((item) => item.name)).toEqual(["Block C", "Owners Only", "Board"]);
+    expect(shown.every((item) => item.invite_link === null)).toBe(true);
+    expect(shown[1].needs_approval).toBe(true);
   });
 });

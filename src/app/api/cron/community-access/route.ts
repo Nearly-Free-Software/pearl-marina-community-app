@@ -44,6 +44,22 @@ export async function GET(request: Request) {
     const worklist = buildWorklist(members, now);
     const staleCutoff = new Date(now.getTime() - COMMUNITY_WORKLIST_STALE_DAYS * DAY).toISOString();
     counts.staleWorklistItems = [...worklist.toAdd, ...worklist.toRemove].filter((item) => item.waitingSince < staleCutoff).length;
+
+    // A request no moderator has decided counts as waiting work too.
+    // Only those a moderator can see and decide: the person is still listed and the group is still shown.
+    const { data: waiting, error: waitingError } = await admin
+      .from("community_group_requests")
+      .select("member_id,group_id")
+      .eq("status", "waiting")
+      .lt("updated_at", staleCutoff)
+      .limit(1000);
+    const { data: hiddenGroups, error: hiddenError } = await admin.from("whatsapp_groups").select("id").eq("visibility", "hidden").limit(1000);
+    if (waitingError || hiddenError) counts.failures += 1;
+    else {
+      const listed = new Set(members.filter((member) => member.status === "requested" || member.status === "active").map((member) => member.id));
+      const hidden = new Set((hiddenGroups ?? []).map((group) => group.id));
+      counts.staleWorklistItems += (waiting ?? []).filter((request) => listed.has(request.member_id) && !hidden.has(request.group_id)).length;
+    }
   }
 
   const ok = counts.failures === 0;

@@ -34,16 +34,11 @@ export function LookupForm() {
               {result.units.length ? ` · Unit ${result.units.join(", ")}` : ""}
               {result.inWhatsApp ? " · already invited" : " · not invited yet"}
             </p>
-            <p className="mt-1 font-medium">
-              {result.ownersOnly === "yes"
-                ? "Let them in, including owners-only groups."
-                : result.ownersOnly === "no"
-                  ? "Let them in, but not into an owners-only group."
-                  : "Let them in. For an owners-only group, check with a homeowner first: we cannot confirm they are an owner."}
-            </p>
-            {result.ownersOnly !== "yes" && result.ownersOnlyGroups.length ? (
-              <p className="mt-1">Owners-only groups: {result.ownersOnlyGroups.join(", ")}.</p>
-            ) : null}
+            <p className="mt-1 font-medium">Let them into the community, and into the groups they are approved for.</p>
+            {result.groups.approved.length ? <p className="mt-1 [overflow-wrap:anywhere]">Approved for: {result.groups.approved.join(", ")}.</p> : null}
+            {result.groups.waiting.length ? <p className="mt-1 [overflow-wrap:anywhere]">Waiting for a moderator: {result.groups.waiting.join(", ")}.</p> : null}
+            {result.groups.declined.length ? <p className="mt-1 [overflow-wrap:anywhere]">Not approved: {result.groups.declined.join(", ")}.</p> : null}
+            {result.groups.approved.length || result.groups.waiting.length || result.groups.declined.length ? null : <p className="mt-1">No groups have been chosen for this number yet.</p>}
           </div>
         ) : (
           <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-900">

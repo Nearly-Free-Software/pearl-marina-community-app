@@ -21,7 +21,7 @@ import { saveWhatsappGroup, type GroupFormState } from "./actions";
 const initialState: GroupFormState = {};
 const fieldClass = "flex w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
 
-const blank: WhatsappGroupFormValues = { name: "", purpose: "", audience: "", section: "estate", sub_community: "", invite_link: "", sort_order: "", visibility: "open", owners_only: "" };
+const blank: WhatsappGroupFormValues = { name: "", purpose: "", audience: "", section: "estate", sub_community: "", invite_link: "", sort_order: "", visibility: "open", needs_approval: "" };
 
 /**
  * One form for both adding a group (no `group`) and editing an existing one.
@@ -40,7 +40,7 @@ export function GroupForm({ group }: { group?: ListedWhatsappGroup & { updated_a
         invite_link: group.invite_link ?? "",
         sort_order: String(group.sort_order),
         visibility: group.visibility,
-        owners_only: group.owners_only ? "yes" : "",
+        needs_approval: group.needs_approval ? "yes" : "",
       }
     : blank;
   // After a failed attempt, show what was typed rather than what is stored.
@@ -65,7 +65,7 @@ export function GroupForm({ group }: { group?: ListedWhatsappGroup & { updated_a
       <div className="space-y-2">
         <label htmlFor={`${prefix}_invite_link`} className="text-sm font-medium">Join link (optional)</label>
         <Input id={`${prefix}_invite_link`} name="invite_link" defaultValue={values.invite_link} type="text" inputMode="url" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="https://chat.whatsapp.com/…" maxLength={500} aria-describedby={`${prefix}_invite_link_hint`} />
-        <p id={`${prefix}_invite_link_hint`} className="text-xs leading-5 text-muted-foreground">In WhatsApp, open the group, tap its name, then “Invite via link” and “Copy link”, and paste it here.</p>
+        <p id={`${prefix}_invite_link_hint`} className="text-xs leading-5 text-muted-foreground">The community’s WhatsApp account sends this link to the people chosen for the group. Homeowners never see it. Without a link nobody can be invited: make the account an admin of the group and run the sync, or paste the link here (in WhatsApp, open the group, tap its name, then “Invite via link” and “Copy link”).</p>
       </div>
       <div className="space-y-2">
         <label htmlFor={`${prefix}_visibility`} className="text-sm font-medium">Homeowners see</label>
@@ -74,10 +74,10 @@ export function GroupForm({ group }: { group?: ListedWhatsappGroup & { updated_a
         </select>
       </div>
       <label className="flex min-h-12 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm leading-6">
-        <input type="checkbox" name="owners_only" value="yes" defaultChecked={values.owners_only === "yes"} className="mt-0.5 size-6 shrink-0 accent-primary" />
+        <input type="checkbox" name="needs_approval" value="yes" defaultChecked={values.needs_approval === "yes"} className="mt-0.5 size-6 shrink-0 accent-primary" />
         <span>
-          <span className="font-medium">Owners only.</span>{" "}
-          <span className="text-muted-foreground">Homeowners are told not to share it with tenants, family or staff, and “Check a number” says whether a person is an owner.</span>
+          <span className="font-medium">A moderator must approve each request.</span>{" "}
+          <span className="text-muted-foreground">For a group that is not for everyone, such as one for owners only. Each request waits on the worklist until a moderator says yes.</span>
         </span>
       </label>
       <div className="grid gap-4 sm:grid-cols-2">

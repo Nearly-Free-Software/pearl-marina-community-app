@@ -44,3 +44,4 @@ next-env.d.ts
 # WhatsApp sync tool: its dependencies and the linked WhatsApp session (a credential)
 /tools/whatsapp-sync/node_modules
 /tools/whatsapp-sync/.auth
+/tools/whatsapp-sync/.state

@@ -2,10 +2,11 @@
   "name": "pearl-marina-whatsapp-sync",
   "private": true,
   "type": "module",
-  "description": "Run on a volunteer's own computer to copy the community's WhatsApp groups and join links into the Pearl Marina app.",
+  "description": "Run on a moderator's own computer to copy the community's WhatsApp groups and join links into the Pearl Marina app, and to send invitations, approve join requests and remove people as the app asks.",
   "engines": { "node": ">=22.18" },
   "scripts": {
     "sync": "node sync.mjs",
+    "deliver": "node deliver.mjs",
     "test": "node --test"
   },
   "dependencies": {

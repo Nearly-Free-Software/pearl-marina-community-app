@@ -37,7 +37,7 @@ export default async function WhatsappGroupEditorPage({
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("whatsapp_groups")
-    .select("id,name,purpose,audience,section,sub_community,invite_link,sort_order,visibility,owners_only,whatsapp_jid,synced_at,updated_at")
+    .select("id,name,purpose,audience,section,sub_community,invite_link,sort_order,visibility,needs_approval,whatsapp_jid,synced_at,updated_at")
     .order("sort_order", { ascending: true })
     .limit(500);
 
@@ -71,7 +71,10 @@ export default async function WhatsappGroupEditorPage({
         {back}
         <h1 className="text-3xl font-semibold tracking-tight">Edit WhatsApp groups</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          This is the list homeowners see under “WhatsApp groups”. Tap a group to change it. {groups.length} {groups.length === 1 ? "group is" : "groups are"} listed{hidden.length ? `, ${hidden.length} hidden` : ""}{withoutLink ? `, ${withoutLink} waiting for a join link` : ""}.
+          This is the list homeowners choose from for the people in their home. Tap a group to change it. {groups.length} {groups.length === 1 ? "group is" : "groups are"} listed{hidden.length ? `, ${hidden.length} hidden` : ""}{withoutLink ? `, ${withoutLink} with no join link` : ""}.
+        </p>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Homeowners never see a join link. The community’s WhatsApp account sends it to each person chosen for a group. Nobody can be invited to a group marked “No link” until that account is made an admin of the group and the sync is run.
         </p>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {lastSync
@@ -90,13 +93,14 @@ export default async function WhatsappGroupEditorPage({
               {section.groups.map((listed) => {
                 const group = details.get(listed.id);
                 if (!group) return null;
-                const status = group.visibility === "by_invitation" ? "Invitation only" : group.invite_link ? "Has link" : "No link";
+                // A group that is only shown is never sent to anyone, so its link does not matter.
+                const status = group.visibility === "by_invitation" ? "Shown only" : group.invite_link ? "Has link" : "No link";
                 return (
                   <details key={group.id} id={`group-${group.id}`} open={query.group === group.id && query.done === "added" ? true : undefined} className="group scroll-mt-4 rounded-xl border bg-card shadow-sm">
                     <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
                       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-medium">
-                        <span className="break-words">{group.name}</span>
-                        {group.owners_only ? <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">Owners only</span> : null}
+                        <span className="[overflow-wrap:anywhere]">{group.name}</span>
+                        {group.needs_approval ? <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">Moderator approves</span> : null}
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted-foreground">
                         <span className={status === "No link" ? "text-amber-800" : undefined}>{group.sort_order} · {status}</span>
@@ -107,7 +111,7 @@ export default async function WhatsappGroupEditorPage({
                     <div className="space-y-4 border-t px-4 py-4">
                       {/* A new key after every stored change makes the form start again from what is saved. */}
                       <GroupForm key={group.updated_at} group={group} />
-                      <ConfirmForm action={deleteWhatsappGroup.bind(null, group.id)} message={`Remove “${group.name}” from the list? This does not change the group in WhatsApp.`}>
+                      <ConfirmForm action={deleteWhatsappGroup.bind(null, group.id)} message={`Remove “${group.name}” from the list? The choices people made for it are forgotten. Nothing changes in WhatsApp, and nobody is taken out of the group.`}>
                         <PendingButton variant="ghost" pendingLabel="Removing…" className="min-h-12 w-full text-red-800 sm:w-auto" aria-label={`Remove ${group.name} from the list`}>Remove from the list</PendingButton>
                       </ConfirmForm>
                     </div>
@@ -120,7 +124,7 @@ export default async function WhatsappGroupEditorPage({
 
         <section className="mt-10" aria-labelledby="add-group-heading">
           <Card>
-            <CardHeader className="pb-4"><CardTitle id="add-group-heading" className="text-lg">Add a group</CardTitle><CardDescription>Homeowners see it as soon as you save it, unless you choose to hide it.</CardDescription></CardHeader>
+            <CardHeader className="pb-4"><CardTitle id="add-group-heading" className="text-lg">Add a group</CardTitle><CardDescription>Homeowners can choose it as soon as you save it, unless you hide it.</CardDescription></CardHeader>
             <CardContent><GroupForm key={`new-${groups.length}-${query.group ?? ""}`} /></CardContent>
           </Card>
         </section>

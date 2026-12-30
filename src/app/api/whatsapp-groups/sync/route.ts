@@ -1,25 +1,14 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { communityAccessEnabled } from "@/lib/community-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseSyncedWhatsappGroups, planWhatsappGroupSync } from "@/lib/whatsapp-groups";
+import { whatsappToolAuthorised } from "@/lib/whatsapp-sync-auth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const MAX_BODY_BYTES = 512 * 1024;
-
-function digest(value: string) {
-  return createHash("sha256").update(value).digest();
-}
-
-/** The sync tool proves itself with a long shared secret; compared without leaking timing. */
-function authorised(request: Request) {
-  const secret = process.env.WHATSAPP_SYNC_SECRET ?? "";
-  if (secret.length < 32) return false;
-  return timingSafeEqual(digest(request.headers.get("authorization") ?? ""), digest(`Bearer ${secret}`));
-}
 
 /**
  * Receives the community's groups as read from WhatsApp by the sync tool
@@ -31,7 +20,7 @@ function authorised(request: Request) {
  * would do and changes nothing.
  */
 export async function POST(request: Request) {
-  if (!communityAccessEnabled() || !authorised(request)) return new Response("Unauthorized", { status: 401 });
+  if (!communityAccessEnabled() || !whatsappToolAuthorised(request)) return new Response("Unauthorized", { status: 401 });
 
   const text = await request.text();
   if (text.length > MAX_BODY_BYTES) return Response.json({ ok: false, error: "The request is too large." }, { status: 413 });
@@ -64,18 +53,25 @@ export async function POST(request: Request) {
     const { data: saved, error } = await admin.from("whatsapp_groups").update(update.seen ? { ...update.patch, synced_at: syncedAt } : update.patch).eq("id", update.id).select("id");
     if (!error && saved?.length) continue;
     if (!update.seen) {
-      // It was not hidden after all. A group a volunteer removed a moment ago needs nothing more; an error is worth another run.
+      // It was not hidden after all. A group a moderator removed a moment ago needs nothing more; an error is worth another run.
       report.hidden = report.hidden.filter((name) => name !== update.name);
       if (error) report.failed.push(update.name);
       continue;
     }
-    // No row back means a volunteer removed the group a moment ago; say so rather than report success.
+    // No row back means a moderator removed the group a moment ago; say so rather than report success.
     report.failed.push(update.name);
   }
   for (const insert of plan.inserts) {
     const { error } = await admin.from("whatsapp_groups").insert({ ...insert, synced_at: syncedAt });
     if (error) report.failed.push(insert.name);
   }
+  // The tool says which group is the community's announcements group; remember it, so it is never offered as a choice.
+  const announcements = (Array.isArray(payload.groups) ? payload.groups : []).find((group) => typeof group === "object" && group !== null && (group as { announcements?: unknown }).announcements === true) as { jid?: unknown } | undefined;
+  if (typeof announcements?.jid === "string") {
+    await admin.from("whatsapp_groups").update({ is_announcements: false }).eq("is_announcements", true).neq("whatsapp_jid", announcements.jid);
+    await admin.from("whatsapp_groups").update({ is_announcements: true }).eq("whatsapp_jid", announcements.jid).eq("is_announcements", false);
+  }
+
   if (report.failed.length) console.error("[whatsapp-groups:sync] Some groups failed", { count: report.failed.length });
 
   revalidatePath("/community-access/groups");
